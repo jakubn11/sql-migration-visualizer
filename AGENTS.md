@@ -33,22 +33,7 @@ Assertions: `assertEquals`, `assertTrue`, `assertNotNull`, `assertContains` from
 
 ## Package Map
 
-```
-io.github.jakub.sqlmigrationvisualizer/
-├── MigrationVisualizerToolWindowFactory  # entry point, creates tool window
-├── actions/          RefreshMigrationsAction, ValidateMigrationsAction
-├── analyzer/         SchemaChangeRiskAnalyzer   — scores HIGH/MEDIUM/LOW risk
-├── generator/        MigrationGenerator, SqlDialect (GENERIC/POSTGRESQL/MYSQL/SQLITE)
-├── model/            all @Serializable data classes (JSON bridge)
-├── parser/           SqlParser (DDL → SchemaVersion list), MigrationScanner
-├── services/         ProjectSchemaSnapshotService, VisualizerPanelManager
-├── settings/         VisualizerSettings, VisualizerConfigurable
-├── startup/          SchemaChangePromptStartupActivity
-├── ui/               VisualizerPanel (JCEF host), JcefBridge (JS↔Kotlin)
-├── util/             MigrationDirectoryDetector, MigrationFileNaming
-├── validator/        MigrationValidator
-└── watcher/          SchemaChangePromptService, SchemaChangePromptStateCalculator
-```
+The package-by-package map — in [docs/implementation-notes.md](docs/implementation-notes.md) (*Package Map*).
 
 ## Web Frontend
 
@@ -77,27 +62,13 @@ io.github.jakub.sqlmigrationvisualizer/
 
 ## Migration File Patterns Recognised
 
-- `1.sql`, `2.sqm`
-- `12_add_users.sql`, `20240115103045_create_users.sql`
-- `V3__create_orders.sql`, `V1.1__x.sql`, `V1_1__x.sql`, `V202401151030__x.sql` (Flyway)
+The migration file patterns each tool's parser recognises — in [docs/implementation-notes.md](docs/implementation-notes.md) (*Migration File Patterns Recognised*).
 
-Flyway's `R__`, `U<v>__` and `B<v>__` files are neither migrations nor schema files (`MigrationScanner.otherFlywayFilePattern`); without that exclusion `isSchemaFileName` would fold them into version 0.
-
-Versions are `MigrationVersion`, never `Int`: BigInteger parts, canonical with trailing zero parts dropped (`1.0` == `1`, as Flyway treats them), compared part by part. It serialises as a JSON **string** so a 14-digit timestamp isn't rounded by JavaScript; the web UI compares versions with `window.MigrationVersions` (top of `app.js`), which mirrors the Kotlin rules with `BigInt`. The next free version is always whole (first part + 1) so it fits every file name pattern; a dotted version only survives `V{version}__{name}`, which both `create-migration.js` validation and `JcefBridge.createMigration` enforce.
-
-Auto-detected directories: `db/migrations`, `migrations`, `src/main/sqldelight/**`, `src/main/resources/db/migrations`, etc.
+- Versions are `MigrationVersion`, never `Int`, and serialise as a JSON **string** (a 14-digit timestamp would round in JavaScript). The web UI compares them with `window.MigrationVersions` (top of `app.js`), which mirrors the Kotlin rules — change both together.
 
 ## Model Highlights
 
-All models are `@Serializable` (kotlinx-serialization-json 1.7.3):
-
-- `SchemaVersion` — full DB state at one version; has `tables`, `migrationFile`, `changesSummary`, `risk`
-- `TableSchema` — `name`, `columns: List<ColumnDef>`, `primaryKey`, `foreignKeys`
-- `ColumnDef` — `name`, `type`, `nullable`, `defaultValue`, `isPrimaryKey`
-- `ValidationIssue` — codes: `NO_MIGRATIONS`, `VERSION_GAP`, `DUPLICATE_VERSION`, `EMPTY_MIGRATION`, `ALTER_TABLE_TARGET_MISSING`, `TRANSACTION_STATEMENT`, `DROP_TABLE_STATEMENT`, `FOREIGN_KEY_TARGET_MISSING`
-- `MigrationRisk` — `level` (LOW/MEDIUM/HIGH), `score`, `headline`, `items`
-- `PendingMigrationSuggestion` — `hasPendingChanges`, `generatedSql`, `suggestedVersion`, `suggestedName`
-- `MigrationVersion` — `parts: List<BigInteger>`, `isSinglePart`, `isTimestampLike` (one part ≥ 10,000,000), `nextWhole()`; `parse()` returns null for anything that isn't digits separated by `.` or `_`
+The model classes and their fields — in [docs/implementation-notes.md](docs/implementation-notes.md) (*Model Highlights*).
 
 ## Risk Analyser Rules
 
@@ -106,11 +77,7 @@ MEDIUM: NULL tightening, type change (non-narrowing), PK/FK changes
 
 ## Validator Issue Codes
 
-`NO_MIGRATIONS`, `VERSION_GAP`, `DUPLICATE_VERSION`, `EMPTY_MIGRATION`, `ALTER_TABLE_TARGET_MISSING`, `TRANSACTION_STATEMENT`, `DROP_TABLE_STATEMENT`, `FOREIGN_KEY_TARGET_MISSING`
-
-`VERSION_GAP` only compares neighbouring single-part versions and skips a pair of timestamp-like ones, so Flyway's dotted and timestamp schemes aren't flagged; a small version followed by a timestamp still is (as "Large version gap", enumerating at most `MAX_GAP_ENUMERATION` missing versions).
-
-`ALTER_TABLE_TARGET_MISSING` checks against the previous version's tables plus any the same migration created (or renamed to) in an earlier statement, and skips `ALTER TABLE IF EXISTS`. `ALTER_TABLE_TARGET_MISSING` and `DROP_TABLE_STATEMENT` resolve their target using the same qualified-identifier pattern as `SqlParser`, matched case-insensitively — a bare `(\w+)` stops at the dot and reports the schema of `public.users` as a missing table. `TRANSACTION_STATEMENT` fires at most once per file, and is suppressed entirely when the migration contains a `PRAGMA foreign_keys` guard, since that is the SQLite rebuild `MigrationGenerator` emits itself.
+Every validator issue code and what triggers it — in [docs/implementation-notes.md](docs/implementation-notes.md) (*Validator Issue Codes*).
 
 ## Plugin Entry Points (`plugin.xml`)
 
@@ -122,29 +89,7 @@ MEDIUM: NULL tightening, type change (non-narrowing), PK/FK changes
 
 ## VisualizerSettings Fields
 
-`VisualizerSettings.State` (stored in `SqlMigrationVisualizer.xml`); access via `VisualizerSettings.getInstance(project)`:
-
-| Field | Type | Default |
-|-------|------|---------|
-| `showBaselineInTimeline` | Boolean | true |
-| `autoExpandTableCards` | Boolean | true |
-| `defaultTab` | String | `"timeline"` |
-| `preferredSqlDialect` | String | `"generic"` |
-| `erShowGrid` | Boolean | true |
-| `erLayoutColumns` | Int | 0 |
-| `erTablePositions` | Map | empty |
-| `diffShowUnchangedColumns` | Boolean | true |
-| `rememberDiffSelections` | Boolean | true |
-| `lastDiffFromVersion` | String | `""` (canonical version text) |
-| `lastDiffToVersion` | String | `""` (canonical version text) |
-| `searchResultLimit` | Int | 20 |
-| `validateOnRefresh` | Boolean | true |
-| `suggestPendingMigrationOnSave` | Boolean | true |
-| `confirmBeforeDeleteMigration` | Boolean | true |
-| `autoOpenCreatedMigration` | Boolean | true |
-| `defaultMigrationDirectory` | String | `""` |
-| `additionalMigrationDirectories` | String | `""` |
-| `migrationFileNamePattern` | String | `"{version}"` |
+Every settings field, its type and default — in [docs/implementation-notes.md](docs/implementation-notes.md) (*VisualizerSettings Fields*).
 
 ## JcefBridge Communication
 
@@ -198,10 +143,7 @@ MEDIUM: NULL tightening, type change (non-narrowing), PK/FK changes
 
 ### Checks — run mentally before every commit
 
-- Does any new code inject a string into `innerHTML` without `escapeHtml`? → Fix it.
-- Does any new bridge handler use a received file path without validating it's within the project? → Add a check.
-- Does any new code add a `console.log` that could leak file paths or schema content? → Remove it.
-- Does any new Kotlin code touch the file system from a JCEF callback without a `WriteCommandAction`? → Fix the threading.
+The pre-commit security checks (each restates a rule above) — in [docs/implementation-notes.md](docs/implementation-notes.md) (*Checks — run mentally before every commit*).
 
 ### Existing security measures (do not remove or weaken)
 
@@ -216,16 +158,7 @@ All web UI lives in `src/main/resources/web/styles.css`. Follow the existing des
 
 ### CSS Variables (key tokens)
 
-| Variable | Usage |
-|----------|-------|
-| `--accent-primary` | Blue accent (`#6aa6ff`) — borders, focus rings, active states |
-| `--bg-primary` / `--bg-secondary` / `--bg-tertiary` | Surface hierarchy |
-| `--text-primary` / `--text-secondary` / `--text-muted` | Text hierarchy |
-| `--border-default` | Neutral borders |
-| `--radius-sm` / `--radius-md` / `--radius-lg` | Border radii |
-| `--space-sm` / `--space-md` / `--space-lg` | Spacing scale |
-| `--font-mono` | Monospace stack for SQL and code |
-| `--transition-fast` | `0.15s ease` — use on hover/focus transitions |
+The key CSS tokens and their values — in [docs/implementation-notes.md](docs/implementation-notes.md) (*CSS Variables (key tokens)*).
 
 ### Rules
 
