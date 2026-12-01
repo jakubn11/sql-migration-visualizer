@@ -31,6 +31,16 @@ class FooTest {
 
 Assertions: `assertEquals`, `assertTrue`, `assertNotNull`, `assertContains` from `kotlin.test`.
 
+## Manual Testing
+
+Run `./gradlew test` first, then `./gradlew runIde`. The full steps are in [docs/manual-testing.md](docs/manual-testing.md):
+
+- **1–5** panel and timeline: version detail, edit and delete, collapsed sections, search
+- **6–9** Schema Diff, generated migrations, ER diagram zoom and pan, exports
+- **10–13** Create Migration dialog and SQL editor, editing, pending migrations
+- **14–15** validation issues and renumbering duplicates
+- **16–18** settings, light and dark theme, responsive breakpoints
+
 ## Package Map
 
 The package-by-package map — in [docs/implementation-notes.md](docs/implementation-notes.md) (*Package Map*).
