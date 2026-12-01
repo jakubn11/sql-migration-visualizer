@@ -187,6 +187,12 @@ The plugin ZIP ships no Kotlin stdlib: the Gradle plugin leaves out what the pla
 
 Builds with Gradle 9.9.3 and IntelliJ Platform Gradle Plugin 2.20.1. Gradle prints two deprecation warnings that aren't this repo's: `Configuration.setVisible` (removed in Gradle 11) from the Kotlin Gradle plugin 2.1.21, and `Task.getAnt()` (removed in Gradle 10) from the IntelliJ Platform Gradle Plugin's `instrumentCode` task. Both clear when those plugins move off the APIs.
 
+## Code Style
+
+- Use kotlinx-serialization for all models.
+- No comments unless the why is non-obvious.
+- Prefer editing existing files over creating new ones.
+
 ## Do Not
 
 - Add a JS framework to the web frontend — stay vanilla JS.
