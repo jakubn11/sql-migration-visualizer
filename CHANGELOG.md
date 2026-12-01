@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.9] - 2026-12-02
+
 ### Changed
 
-- Plugin ID and Kotlin package are now `dev.jakub.sqlmigrationvisualizer` (was `io.github.jakub.sqlmigrationvisualizer`), matching the `dev.jakub.<app>` scheme used by the other projects. The IDE sees it as a different plugin, so uninstall a build installed under the old ID
+- Plugin ID and Kotlin package are now `dev.jakub.sqlmigrationvisualizer` (was `io.github.jakub.sqlmigrationvisualizer`), matching the `dev.jakub.<app>` scheme used by the other projects. The IDE sees it as a different plugin, so uninstall a build installed under the old ID.
 
 ## [1.5.8] - 2026-11-28
 
