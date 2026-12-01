@@ -1,5 +1,5 @@
 <idea-plugin>
-    <id>io.github.jakub.sqlmigrationvisualizer</id>
+    <id>dev.jakub.sqlmigrationvisualizer</id>
     <name>SQL Migration Visualizer</name>
     <vendor email="jakubnl94@gmail.com" url="https://github.com/jakubn11/sql-migration-visualizer">Schema Tools</vendor>
 
@@ -23,32 +23,32 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <toolWindow id="SQL Migrations"
-                    factoryClass="io.github.jakub.sqlmigrationvisualizer.MigrationVisualizerToolWindowFactory"
+                    factoryClass="dev.jakub.sqlmigrationvisualizer.MigrationVisualizerToolWindowFactory"
                     anchor="bottom"
                     secondary="false"
                     icon="/icons/pluginIconInactive.png"/>
 
-        <postStartupActivity implementation="io.github.jakub.sqlmigrationvisualizer.startup.SchemaChangePromptStartupActivity"/>
+        <postStartupActivity implementation="dev.jakub.sqlmigrationvisualizer.startup.SchemaChangePromptStartupActivity"/>
 
         <notificationGroup id="SQL Migration Visualizer"
                            displayType="BALLOON"/>
 
         <projectConfigurable
                 parentId="tools"
-                instance="io.github.jakub.sqlmigrationvisualizer.settings.VisualizerConfigurable"
-                id="io.github.jakub.sqlmigrationvisualizer.settings"
+                instance="dev.jakub.sqlmigrationvisualizer.settings.VisualizerConfigurable"
+                id="dev.jakub.sqlmigrationvisualizer.settings"
                 displayName="SQL Migration Visualizer"/>
     </extensions>
 
     <actions>
         <action id="SqlMigrationVisualizer.Refresh"
-                class="io.github.jakub.sqlmigrationvisualizer.actions.RefreshMigrationsAction"
+                class="dev.jakub.sqlmigrationvisualizer.actions.RefreshMigrationsAction"
                 text="Refresh Migrations"
                 description="Re-scan the project for migration files"
                 icon="AllIcons.Actions.Refresh"/>
 
         <action id="SqlMigrationVisualizer.Validate"
-                class="io.github.jakub.sqlmigrationvisualizer.actions.ValidateMigrationsAction"
+                class="dev.jakub.sqlmigrationvisualizer.actions.ValidateMigrationsAction"
                 text="Validate Migrations"
                 description="Validate migration consistency"
                 icon="AllIcons.Actions.Execute"/>

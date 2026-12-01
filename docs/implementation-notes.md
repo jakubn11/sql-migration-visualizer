@@ -7,7 +7,7 @@ The long form of [AGENTS.md](../AGENTS.md): the full maps, reference tables and 
 Moved here word for word from AGENTS.md (2026-11-28).
 
 ```
-io.github.jakub.sqlmigrationvisualizer/
+dev.jakub.sqlmigrationvisualizer/
 ├── MigrationVisualizerToolWindowFactory  # entry point, creates tool window
 ├── actions/          RefreshMigrationsAction, ValidateMigrationsAction
 ├── analyzer/         SchemaChangeRiskAnalyzer   — scores HIGH/MEDIUM/LOW risk
