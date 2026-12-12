@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.13] - 2026-12-12
+
 ### Fixed
 
 - The version buttons open the version they show. **View Version** and **Compare** in table history, the column and table focus buttons on the timeline, and the focus buttons in Schema Diff wrote the version into the click as a bare number, so the browser read it as one: `1.10` opened version 1.1 (or nothing), `010` was read as 8, a three-part version such as `1.2.3` was a syntax error that left the button dead, and the baseline `0` jumped to the latest version instead. Whole-number and timestamp versions were unaffected. The version is now passed as text, quoted and escaped like the table and column names next to it
