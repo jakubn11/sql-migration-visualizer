@@ -318,7 +318,9 @@ class MigrationValidator {
         for (schemaVersion in schemaVersions) {
             for ((tableName, table) in schemaVersion.tables) {
                 for (fk in table.foreignKeys) {
-                    if (!schemaVersion.tables.containsKey(fk.referencedTable)) {
+                    // Unquoted identifiers are case-insensitive and SqlParser resolves them
+                    // that way: `REFERENCES Users` points at a table created as `users`.
+                    if (schemaVersion.tables.keys.none { it.equals(fk.referencedTable, ignoreCase = true) }) {
                         issues.add(
                             ValidationIssue(
                                 severity = ValidationSeverity.ERROR,

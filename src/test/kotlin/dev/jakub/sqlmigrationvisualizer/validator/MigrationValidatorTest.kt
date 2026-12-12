@@ -208,6 +208,28 @@ class MigrationValidatorTest {
     }
 
     @Test
+    fun `foreign key target matching only by case is not reported as missing`() {
+        val result = validateWithTimeline(
+            "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES Users(id))",
+            "CREATE TABLE comments (id INTEGER PRIMARY KEY, post_id INTEGER, FOREIGN KEY (post_id) REFERENCES POSTS (id))"
+        )
+
+        assertFalse(result.issues.any { it.code == ValidationIssueCode.FOREIGN_KEY_TARGET_MISSING })
+        assertTrue(result.isValid)
+    }
+
+    @Test
+    fun `foreign key to a table that is missing in any spelling is still reported`() {
+        val result = validateWithTimeline(
+            "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES Accounts(id))"
+        )
+
+        val issue = result.issues.single { it.code == ValidationIssueCode.FOREIGN_KEY_TARGET_MISSING }
+        assertEquals("posts", issue.tableName)
+        assertTrue(issue.message.contains("'Accounts'"))
+    }
+
+    @Test
     fun `schema-qualified alter target is not reported as missing`() {
         val schemaVersions = listOf(
             schemaVersion(0, mapOf("public.users" to table("public.users"))),
