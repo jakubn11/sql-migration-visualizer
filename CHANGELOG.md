@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-12
+
 ### Fixed
 
 - **The panel broke after a restart once a table had been dragged (1.6.0).** The ER diagram's table positions were saved to the workspace file in a form the IDE wrote but read back as empty entries. After the next restart the settings failed to load, which left the panel, the settings page and every save broken. The positions are now stored as plain XML, and positions 1.6.0 saved are read and kept. An entry that can't be read is skipped instead of failing every later read.
