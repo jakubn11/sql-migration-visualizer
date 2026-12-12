@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-12
+
 ### Added
 
 - **Undo for the panel's file actions.** Deleting a migration, renumbering a duplicate, saving an edited migration and creating one from the panel are now named IDE commands that **Edit → Undo** (⌘Z) takes back from anywhere in the IDE: a deleted migration comes back, a renumbered one gets its old name. They were plain writes with nothing to undo, so a delete was final. An edit is written through the file's document, which also keeps an open editor in step.
