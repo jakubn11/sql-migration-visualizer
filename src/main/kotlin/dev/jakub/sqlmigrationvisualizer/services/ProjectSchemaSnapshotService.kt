@@ -125,14 +125,24 @@ class ProjectSchemaSnapshotService(
         })
 
     private fun invalidateForEvent(event: VFileEvent) {
-        val basePath = project.basePath ?: return
+        val impact = impactOf(event) ?: return
+        if (impact.migrations) migrationsDirty = true
+        if (impact.baseline) baselineDirty = true
+    }
+
+    /**
+     * What [event] makes stale in this project, the *Additional migration directories* included.
+     * The panel's auto-refresh asks the same question: until 1.6.3 it left those directories out,
+     * so a migration added or edited in one outside the project reached the cache but never the
+     * timeline, until something else refreshed it.
+     */
+    internal fun impactOf(event: VFileEvent): ScanImpact? {
+        val basePath = project.basePath ?: return null
         val extraRoots = MigrationScanner.extraMigrationRoots(
             basePath,
             VisualizerSettings.getInstance(project).configuredMigrationDirectories()
         )
-        val impact = scanImpactOf(event, basePath, extraRoots)
-        if (impact.migrations) migrationsDirty = true
-        if (impact.baseline) baselineDirty = true
+        return scanImpactOf(event, basePath, extraRoots)
     }
 
     override fun dispose() = Unit

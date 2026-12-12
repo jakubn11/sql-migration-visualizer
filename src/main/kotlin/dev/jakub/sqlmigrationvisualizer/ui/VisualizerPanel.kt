@@ -143,8 +143,7 @@ class VisualizerPanel(
     }
 
     private fun trackSchemaFileChange(event: VFileEvent) {
-        val basePath = project.basePath ?: return
-        val impact = ProjectSchemaSnapshotService.scanImpactOf(event, basePath)
+        val impact = snapshotService.impactOf(event) ?: return
         if (impact.migrations) pendingSqmRefresh = true
         if (impact.baseline) pendingSqRefresh = true
     }

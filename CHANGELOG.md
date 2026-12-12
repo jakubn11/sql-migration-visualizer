@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Changes in an Additional migration directory outside the project update the timeline.** A migration added or edited there reached the plugin's cache, but the panel's own auto-refresh only looked inside the project, so the timeline kept showing the old state until something else refreshed it.
+
 ## [1.6.2] - 2026-12-12
 
 ### Fixed
