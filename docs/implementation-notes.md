@@ -113,6 +113,6 @@ Moved here word for word from AGENTS.md (2026-11-28).
 Moved here word for word from AGENTS.md (2026-11-28).
 
 - Does any new code inject a string into `innerHTML` without `escapeHtml`? → Fix it.
-- Does any new bridge handler use a received file path without validating it's within the project? → Add a check.
+- Does any new bridge handler use a received file path without validating it's within the project? → Add a check. (`openFile` alone may also open a file in a configured Additional migration directory, via `MigrationScanner.isOpenable`; never a write.)
 - Does any new code add a `console.log` that could leak file paths or schema content? → Remove it.
 - Does any new Kotlin code touch the file system from a JCEF callback without a `WriteCommandAction`? → Fix the threading.

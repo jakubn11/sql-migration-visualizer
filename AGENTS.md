@@ -151,7 +151,7 @@ Every settings field, its type and default — in [docs/implementation-notes.md]
 - **Never use `eval`, `new Function(string)`, or `setTimeout(string)`.** All JS is static and bundled; no dynamic execution.
 - **Never trust JS → Kotlin payloads without parsing.** All `window.__bridge.*` handlers receive raw strings; parse as JSON and validate fields before use.
 - **Never write sensitive project data outside the project VFS.** The bridge only passes schema structure and file paths — nothing user-credential-related.
-- **Validate all file paths received from JS** — check the path is within the project before any file operation.
+- **Validate all file paths received from JS** — check the path is within the project before any file operation. The one exception is `openFile`, which only reads: it also takes a file inside a configured *Additional migration directory* (`MigrationScanner.isOpenable`, canonicalised). Writes stay inside the project.
 
 ### Checks — run mentally before every commit
 

@@ -181,4 +181,25 @@ class MigrationScannerPatternTest {
         // Without the setting, a path outside the project is ignored, as before.
         assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/shared/migrations/V3__x.sql", false))
     }
+
+    @Test
+    fun `a migration in an additional directory outside the project can be opened`() {
+        val top = kotlin.io.path.createTempDirectory("smv-open").toFile()
+        try {
+            val project = java.io.File(top, "app").apply { mkdirs() }
+            val shared = java.io.File(top, "shared-migrations").apply { mkdirs() }
+            val beside = java.io.File(top, "app-other").apply { mkdirs() }
+            val base = project.path
+            val configured = listOf(shared.path)
+
+            assertTrue(MigrationScanner.isOpenable(base, configured, java.io.File(project, "db/V1__init.sql").path))
+            assertTrue(MigrationScanner.isOpenable(base, configured, java.io.File(shared, "V2__users.sql").path))
+            assertTrue(MigrationScanner.isOpenable(base, listOf("../shared-migrations"), java.io.File(shared, "V2__users.sql").path))
+            assertFalse(MigrationScanner.isOpenable(base, emptyList(), java.io.File(shared, "V2__users.sql").path))
+            assertFalse(MigrationScanner.isOpenable(base, configured, java.io.File(beside, "V3.sql").path))
+            assertFalse(MigrationScanner.isOpenable(base, configured, java.io.File(shared, "../secret.txt").path))
+        } finally {
+            top.deleteRecursively()
+        }
+    }
 }

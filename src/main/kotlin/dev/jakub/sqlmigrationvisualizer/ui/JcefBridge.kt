@@ -90,7 +90,12 @@ class JcefBridge(
         // Handle "open file" requests from JavaScript
         openFileQuery.addHandler { filePath ->
             try {
-                requireWithinProject(filePath)
+                // Opening only reads, and an Additional migration directory outside the project
+                // puts its migrations on the timeline: their Open was refused until 1.6.2.
+                // Writes (save, delete, renumber) stay inside the project.
+                require(
+                    MigrationScanner.isOpenable(project.basePath, settings.configuredMigrationDirectories(), filePath)
+                ) { "Path is outside the project and its migration directories: $filePath" }
                 openFileInEditor(filePath)
                 JBCefJSQuery.Response("ok")
             } catch (e: Exception) {

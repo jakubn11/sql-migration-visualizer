@@ -90,6 +90,20 @@ class MigrationScanner(
                 .distinct()
                 .toList()
 
+        /**
+         * Whether [path] is a file the panel may open: inside the project, or inside one of the
+         * *Additional migration directories* outside it, whose migrations are on the timeline too.
+         * Canonicalised on both sides, so `..` and a `/foo-other` beside `/foo` don't pass.
+         */
+        internal fun isOpenable(basePath: String?, configured: List<String>, path: String): Boolean {
+            val roots = listOfNotNull(basePath?.takeIf { it.isNotBlank() }) + extraMigrationRoots(basePath, configured)
+            val target = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
+            return roots.any { root ->
+                val base = runCatching { File(root).canonicalFile }.getOrNull() ?: return@any false
+                generateSequence(target) { it.parentFile }.any { it == base }
+            }
+        }
+
         private fun reachedByProjectWalk(basePath: String?, path: String): Boolean {
             if (basePath.isNullOrBlank()) return false
             if (path != basePath && !path.startsWith("$basePath/")) return false
