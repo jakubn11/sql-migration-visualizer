@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.6] - 2026-12-13
+
 ### Fixed
 - **Migrations in an Additional migration directory outside the project are read again when they change outside the IDE.** The IDE never watched such a folder, so after a `git pull` there (or any edit made outside the IDE) the timeline kept the old migrations, and even **Refresh** showed them, since it re-read the IDE's cached copy. The folder is now watched like the project, and **Refresh** reads it from disk.
 
