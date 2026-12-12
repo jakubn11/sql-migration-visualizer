@@ -505,6 +505,90 @@ class SqlParserTest {
         ).last()
     }
 
+    @Test
+    fun `column constraints the model does not hold are kept as written`() {
+        val table = createTable(
+            """
+            CREATE TABLE users (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              email TEXT NOT NULL UNIQUE COLLATE NOCASE
+                CHECK (email LIKE '%@%' AND email IS NOT NULL),
+              org_id INTEGER REFERENCES orgs(id) ON DELETE SET NULL ON UPDATE CASCADE,
+              owner_id INTEGER DEFAULT 1 REFERENCES users(id) ON DELETE SET DEFAULT,
+              name TEXT CONSTRAINT name_required NOT NULL DEFAULT 'n/a',
+              nickname TEXT NULL DEFAULT NULL,
+              created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+            """.trimIndent()
+        )
+        val unmodeled = table.columns.associate { it.name to it.unmodeledConstraints }
+
+        assertEquals("AUTOINCREMENT", unmodeled["id"])
+        assertEquals("UNIQUE COLLATE NOCASE CHECK (email LIKE '%@%' AND email IS NOT NULL)", unmodeled["email"])
+        assertEquals("ON DELETE SET NULL ON UPDATE CASCADE", unmodeled["org_id"])
+        assertEquals("ON DELETE SET DEFAULT", unmodeled["owner_id"])
+        assertEquals(null, unmodeled["name"])
+        assertEquals(null, unmodeled["nickname"])
+        assertEquals(null, unmodeled["created_at"])
+        assertEquals("1", table.columns.first { it.name == "owner_id" }.defaultValue)
+        assertEquals("'n/a'", table.columns.first { it.name == "name" }.defaultValue)
+    }
+
+    @Test
+    fun `table constraints the model does not hold are kept as written`() {
+        val table = createTable(
+            """
+            CREATE TABLE memberships (
+              user_id INTEGER NOT NULL,
+              org_id  INTEGER NOT NULL,
+              role    TEXT,
+              PRIMARY KEY (user_id, org_id),
+              FOREIGN KEY (user_id) REFERENCES users(id),
+              CONSTRAINT fk_org FOREIGN KEY (org_id) REFERENCES orgs(id)
+                ON DELETE CASCADE,
+              UNIQUE (org_id, role),
+              CONSTRAINT role_known CHECK (role IN ('admin', 'member')),
+              KEY idx_role (role)
+            )
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf(
+                "CONSTRAINT fk_org FOREIGN KEY (org_id) REFERENCES orgs(id) ON DELETE CASCADE",
+                "UNIQUE (org_id, role)",
+                "CONSTRAINT role_known CHECK (role IN ('admin', 'member'))",
+                "KEY idx_role (role)"
+            ),
+            table.unmodeledConstraints
+        )
+        assertEquals(2, table.foreignKeys.size)
+        assertEquals(listOf("user_id", "org_id"), table.primaryKey)
+    }
+
+    @Test
+    fun `constraints added and dropped by ALTER TABLE follow the table`() {
+        val users = applyToUsers(
+            "ALTER TABLE users ADD CONSTRAINT users_name_key UNIQUE (name)",
+            "ALTER TABLE users ADD CONSTRAINT name_filled CHECK (name <> '')",
+            "ALTER TABLE users ADD INDEX idx_legacy (legacy)",
+            "ALTER TABLE users ADD COLUMN org_id INTEGER",
+            "ALTER TABLE users ADD CONSTRAINT fk_org FOREIGN KEY (org_id) REFERENCES users(id) ON DELETE CASCADE",
+            "ALTER TABLE users ADD COLUMN email TEXT UNIQUE",
+            "ALTER TABLE users DROP CONSTRAINT users_name_key",
+            "ALTER TABLE users DROP INDEX idx_legacy"
+        )
+
+        assertEquals(
+            listOf(
+                "CONSTRAINT name_filled CHECK (name <> '')",
+                "CONSTRAINT fk_org FOREIGN KEY (org_id) REFERENCES users(id) ON DELETE CASCADE"
+            ),
+            users.unmodeledConstraints
+        )
+        assertEquals("UNIQUE", users.columns.first { it.name == "email" }.unmodeledConstraints)
+    }
+
     private fun createTable(statement: String): TableSchema =
         parser.buildSchemaTimeline(listOf(statement), emptyList()).single().tables.values.single()
 

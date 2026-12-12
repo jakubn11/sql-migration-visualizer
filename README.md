@@ -45,6 +45,8 @@
 | MySQL / MariaDB | Emits `MODIFY COLUMN` / `CHANGE COLUMN` for in-place changes and renames |
 | SQLite | Wraps complex column changes in the standard 12-step rebuild with `PRAGMA foreign_keys` guards |
 
+A generated migration is a draft to review, not a finished script. The plugin reads a column's name, type, nullability, default, and primary and foreign keys; it does not write back `UNIQUE`, `CHECK`, `COLLATE`, `AUTOINCREMENT` / `AUTO_INCREMENT`, `ON DELETE` / `ON UPDATE` actions or index lines. Wherever the draft defines a table or a column anew (`CREATE TABLE`, a table rebuild, `ADD COLUMN`, MySQL's `MODIFY` / `CHANGE COLUMN`), a `-- WARNING:` comment above the statement lists what the original definition had that the statement leaves out, so it can be added back by hand. A table rebuild also warns that the table's indexes and triggers are dropped with it. Table and column names that are reserved words (`order`, `group`, `user`) are quoted for the chosen dialect.
+
 ## Installation
 
 See [INSTALL.md](INSTALL.md) for full instructions.

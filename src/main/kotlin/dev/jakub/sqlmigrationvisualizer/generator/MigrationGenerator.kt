@@ -12,6 +12,11 @@ import dev.jakub.sqlmigrationvisualizer.model.TableSchema
  * The generator prefers lightweight ALTER statements for common changes
  * and falls back to a table rebuild when the selected dialect cannot
  * express the change safely.
+ *
+ * The model keeps a column's name, type, nullability, default and keys. What a
+ * definition says beyond that (UNIQUE, CHECK, COLLATE, AUTOINCREMENT, ON DELETE …)
+ * cannot be written back, so every statement that defines a column or a table
+ * anew is preceded by a `-- WARNING:` naming what it leaves out.
  */
 class MigrationGenerator {
 
@@ -43,11 +48,11 @@ class MigrationGenerator {
         }
 
         remainingTo.toSortedMap().forEach { (_, table) ->
-            statements.add(generateCreateTable(table))
+            statements.add(withWarning(unmodeledWarning(table), generateCreateTable(table, dialect)))
         }
 
         remainingFrom.toSortedMap().forEach { (name, _) ->
-            statements.add("DROP TABLE IF EXISTS $name;")
+            statements.add("DROP TABLE IF EXISTS ${quote(name, dialect)};")
         }
 
         return if (statements.isEmpty()) {
@@ -99,14 +104,19 @@ class MigrationGenerator {
 
             renamePairs.forEach { (oldName, newName) ->
                 val renamedColumn = toByName[newName] ?: return@forEach
-                statements += renderRenameColumn(toTable.name, oldName, renamedColumn, dialect)
+                statements += renderRenameColumn(toTable, oldName, renamedColumn, dialect)
             }
 
-            val alterStatements = generateColumnAlterStatements(toTable.name, commonColumns, fromByName, toByName, dialect)
+            val alterStatements = generateColumnAlterStatements(toTable, commonColumns, fromByName, toByName, dialect)
             if (alterStatements != null) {
                 statements += alterStatements
                 addedColumns.forEach { column ->
-                    statements.add("ALTER TABLE ${toTable.name} ADD COLUMN ${buildColumnSql(column)};")
+                    statements.add(
+                        withWarning(
+                            unmodeledWarning(toTable, listOf(column), tableLevel = false),
+                            "ALTER TABLE ${quote(toTable.name, dialect)} ADD COLUMN ${buildColumnSql(column, dialect)};"
+                        )
+                    )
                 }
                 return statements
             }
@@ -116,13 +126,14 @@ class MigrationGenerator {
     }
 
     private fun generateColumnAlterStatements(
-        tableName: String,
+        table: TableSchema,
         commonColumns: Set<String>,
         fromByName: Map<String, ColumnDef>,
         toByName: Map<String, ColumnDef>,
         dialect: SqlDialect
     ): List<String>? {
         val statements = mutableListOf<String>()
+        val tableName = quote(table.name, dialect)
 
         commonColumns.sorted().forEach { name ->
             val oldCol = fromByName[name] ?: return@forEach
@@ -134,23 +145,28 @@ class MigrationGenerator {
                 SqlDialect.GENERIC -> return null
                 SqlDialect.SQLITE -> return null
                 SqlDialect.POSTGRESQL -> {
+                    val columnName = quote(newCol.name, dialect)
                     if (!oldCol.type.equals(newCol.type, ignoreCase = true)) {
-                        statements += "ALTER TABLE $tableName ALTER COLUMN ${newCol.name} TYPE ${newCol.type};"
+                        statements += "ALTER TABLE $tableName ALTER COLUMN $columnName TYPE ${newCol.type};"
                     }
                     if (oldCol.nullable != newCol.nullable) {
-                        statements += "ALTER TABLE $tableName ALTER COLUMN ${newCol.name} " +
+                        statements += "ALTER TABLE $tableName ALTER COLUMN $columnName " +
                             if (newCol.nullable) "DROP NOT NULL;" else "SET NOT NULL;"
                     }
                     if (oldCol.defaultValue != newCol.defaultValue) {
                         statements += if (newCol.defaultValue == null) {
-                            "ALTER TABLE $tableName ALTER COLUMN ${newCol.name} DROP DEFAULT;"
+                            "ALTER TABLE $tableName ALTER COLUMN $columnName DROP DEFAULT;"
                         } else {
-                            "ALTER TABLE $tableName ALTER COLUMN ${newCol.name} SET DEFAULT ${newCol.defaultValue};"
+                            "ALTER TABLE $tableName ALTER COLUMN $columnName SET DEFAULT ${newCol.defaultValue};"
                         }
                     }
                 }
                 SqlDialect.MYSQL -> {
-                    statements += "ALTER TABLE $tableName MODIFY COLUMN ${buildColumnSql(newCol)};"
+                    // MODIFY COLUMN replaces the whole definition, not only what changed.
+                    statements += withWarning(
+                        unmodeledWarning(table, listOf(newCol), tableLevel = false),
+                        "ALTER TABLE $tableName MODIFY COLUMN ${buildColumnSql(newCol, dialect)};"
+                    )
                 }
             }
         }
@@ -167,6 +183,7 @@ class MigrationGenerator {
         val statements = mutableListOf<String>()
         val tempTableName = "${toTable.name}__new"
         val sourceColumns = fromTable.columns.associateBy { it.name }
+        // Target column to the SQL that fills it: a source column, or a default expression.
         val sharedColumns = mutableListOf<Pair<String, String>>()
         val notes = mutableListOf<String>()
 
@@ -180,10 +197,12 @@ class MigrationGenerator {
 
             when {
                 sourceName != null -> {
-                    sharedColumns += targetColumn.name to sourceName
+                    val target = quote(targetColumn.name, dialect)
+                    val source = quote(sourceName, dialect)
+                    sharedColumns += target to if (sourceName == targetColumn.name) source else "$source AS $target"
                 }
                 targetColumn.defaultValue != null -> {
-                    sharedColumns += targetColumn.name to targetColumn.defaultValue
+                    sharedColumns += quote(targetColumn.name, dialect) to targetColumn.defaultValue
                 }
                 targetColumn.nullable || targetColumn.isPrimaryKey -> {
                     // Let the dialect apply NULL / implicit primary-key behavior.
@@ -197,22 +216,37 @@ class MigrationGenerator {
         statements += "-- Rebuild ${toTable.name} to apply complex schema changes safely."
         if (dialect == SqlDialect.SQLITE) {
             statements += "-- SQLite cannot ALTER COLUMN type/nullability/default in place; a 12-step rebuild is the standard workaround."
-            statements += "-- Review any indexes, triggers, or views referencing ${fromTable.name} — they must be recreated after the rename."
+        }
+        statements += "-- WARNING: dropping ${fromTable.name} also drops its indexes and triggers, and this draft does not " +
+            "recreate them. Add their CREATE INDEX / CREATE TRIGGER statements after the rename, and review views that use the table."
+        if (dialect == SqlDialect.SQLITE) {
             statements += "PRAGMA foreign_keys=OFF;"
             statements += "BEGIN TRANSACTION;"
         }
-        statements += generateCreateTable(toTable.copy(name = tempTableName))
+        // MySQL wants a foreign key's name unique in the whole database, and the old table
+        // still holds it while the new one is created.
+        val keepsForeignKeyNames = dialect != SqlDialect.MYSQL
+        val droppedForeignKeyNames = if (keepsForeignKeyNames) {
+            emptyList()
+        } else {
+            toTable.foreignKeys.mapNotNull { it.constraintName }.map { name ->
+                "foreign key name $name (still taken by ${fromTable.name} at this point; MySQL generates one instead)"
+            }
+        }
+        statements += withWarning(
+            unmodeledWarning(toTable, alsoLeftOut = droppedForeignKeyNames),
+            generateCreateTable(toTable.copy(name = tempTableName), dialect, keepsForeignKeyNames)
+        )
 
         if (sharedColumns.isNotEmpty()) {
             val insertColumns = sharedColumns.joinToString(", ") { it.first }
-            val selectColumns = sharedColumns.joinToString(", ") { (targetName, sourceName) ->
-                if (targetName == sourceName) sourceName else "$sourceName AS $targetName"
-            }
-            statements += "INSERT INTO $tempTableName ($insertColumns)\nSELECT $selectColumns\nFROM ${fromTable.name};"
+            val selectColumns = sharedColumns.joinToString(", ") { it.second }
+            statements += "INSERT INTO ${quote(tempTableName, dialect)} ($insertColumns)\n" +
+                "SELECT $selectColumns\nFROM ${quote(fromTable.name, dialect)};"
         }
 
         statements += notes
-        statements += "DROP TABLE ${fromTable.name};"
+        statements += "DROP TABLE ${quote(fromTable.name, dialect)};"
         statements += renderRenameTable(tempTableName, toTable.name, dialect)
         if (dialect == SqlDialect.SQLITE) {
             statements += "COMMIT;"
@@ -223,20 +257,72 @@ class MigrationGenerator {
 
     private fun renderRenameTable(oldName: String, newName: String, dialect: SqlDialect): String =
         when (dialect) {
-            SqlDialect.MYSQL -> "RENAME TABLE $oldName TO $newName;"
-            else -> "ALTER TABLE $oldName RENAME TO $newName;"
+            SqlDialect.MYSQL -> "RENAME TABLE ${quote(oldName, dialect)} TO ${quote(newName, dialect)};"
+            // PostgreSQL and SQLite take the new name without its schema.
+            else -> "ALTER TABLE ${quote(oldName, dialect)} RENAME TO ${quote(newName.substringAfterLast('.'), dialect)};"
         }
 
     private fun renderRenameColumn(
-        tableName: String,
+        table: TableSchema,
         oldName: String,
         newColumn: ColumnDef,
         dialect: SqlDialect
-    ): String =
-        when (dialect) {
-            SqlDialect.MYSQL -> "ALTER TABLE $tableName CHANGE COLUMN $oldName ${buildColumnSql(newColumn)};"
-            else -> "ALTER TABLE $tableName RENAME COLUMN $oldName TO ${newColumn.name};"
+    ): String {
+        val tableName = quote(table.name, dialect)
+        return when (dialect) {
+            // CHANGE COLUMN restates the whole definition along with the new name.
+            SqlDialect.MYSQL -> withWarning(
+                unmodeledWarning(table, listOf(newColumn), tableLevel = false),
+                "ALTER TABLE $tableName CHANGE COLUMN ${quote(oldName, dialect)} ${buildColumnSql(newColumn, dialect)};"
+            )
+            else -> "ALTER TABLE $tableName RENAME COLUMN ${quote(oldName, dialect)} TO ${quote(newColumn.name, dialect)};"
         }
+    }
+
+    /**
+     * The `-- WARNING:` that goes above a statement defining [columns] of [table] anew
+     * (and, with [tableLevel], the table itself), or null when the model holds all of it.
+     */
+    private fun unmodeledWarning(
+        table: TableSchema,
+        columns: List<ColumnDef> = table.columns,
+        tableLevel: Boolean = true,
+        alsoLeftOut: List<String> = emptyList()
+    ): String? {
+        val leftOut = columns.mapNotNull { column -> column.unmodeledConstraints?.let { "${column.name}: $it" } } +
+            (if (tableLevel) table.unmodeledConstraints else emptyList()) +
+            alsoLeftOut
+        if (leftOut.isEmpty()) return null
+        return buildString {
+            append("-- WARNING: the statement below leaves out parts of ${table.name} that this draft cannot write. ")
+            append("Add them back by hand before running it:")
+            leftOut.forEach { append("\n--   ").append(it.replace(LINE_BREAKS, " ")) }
+        }
+    }
+
+    private fun withWarning(warning: String?, statement: String): String =
+        if (warning == null) statement else "$warning\n$statement"
+
+    /**
+     * [identifier] as it has to be written in [dialect]: each dot-separated part in
+     * quotes when it is a reserved word or holds anything but letters, digits, `_`
+     * and `$`. Everything else stays bare — in PostgreSQL quoting a name also makes
+     * its case significant, and the parser no longer knows whether it was quoted.
+     */
+    private fun quote(identifier: String, dialect: SqlDialect): String {
+        val quoteChar = if (dialect == SqlDialect.MYSQL) '`' else '"'
+        val reserved = when (dialect) {
+            SqlDialect.MYSQL, SqlDialect.SQLITE -> RESERVED_WORDS + LENIENT_DIALECT_RESERVED_WORDS
+            else -> RESERVED_WORDS
+        }
+        return identifier.split('.').joinToString(".") { part ->
+            if (BARE_IDENTIFIER.matches(part) && part.uppercase() !in reserved) {
+                part
+            } else {
+                "$quoteChar${part.replace(quoteChar.toString(), "$quoteChar$quoteChar")}$quoteChar"
+            }
+        }
+    }
 
     private fun detectTableRenames(
         fromTables: Map<String, TableSchema>,
@@ -331,34 +417,77 @@ class MigrationGenerator {
             .sorted()
             .joinToString("|")
 
-    private fun buildColumnSql(column: ColumnDef): String {
-        val parts = mutableListOf(column.name, column.type)
+    private fun buildColumnSql(column: ColumnDef, dialect: SqlDialect): String {
+        val parts = mutableListOf(quote(column.name, dialect), column.type)
         if (column.isPrimaryKey) parts.add("PRIMARY KEY")
         if (!column.nullable && !column.isPrimaryKey) parts.add("NOT NULL")
         if (column.defaultValue != null) parts.add("DEFAULT ${column.defaultValue}")
         return parts.joinToString(" ")
     }
 
-    private fun generateCreateTable(table: TableSchema): String {
+    private fun generateCreateTable(
+        table: TableSchema,
+        dialect: SqlDialect,
+        keepForeignKeyNames: Boolean = true
+    ): String {
         val sb = StringBuilder()
-        sb.append("CREATE TABLE ${table.name} (\n")
+        sb.append("CREATE TABLE ${quote(table.name, dialect)} (\n")
 
         val lines = mutableListOf<String>()
         for (col in table.columns) {
-            lines.add("    ${buildColumnSql(col)}")
+            lines.add("    ${buildColumnSql(col, dialect)}")
         }
 
         val inlinePrimaryKeys = table.columns.filter { it.isPrimaryKey }.map { it.name.lowercase() }.toSet()
         if (table.primaryKey.isNotEmpty() && table.primaryKey.map { it.lowercase() }.toSet() != inlinePrimaryKeys) {
-            lines.add("    PRIMARY KEY (${table.primaryKey.joinToString(", ")})")
+            lines.add("    PRIMARY KEY (${table.primaryKey.joinToString(", ") { quote(it, dialect) }})")
         }
 
         for (fk in table.foreignKeys) {
-            lines.add("    FOREIGN KEY (${fk.columns.joinToString(", ")}) REFERENCES ${fk.referencedTable}(${fk.referencedColumns.joinToString(", ")})")
+            val name = fk.constraintName
+                ?.takeIf { keepForeignKeyNames }
+                ?.let { "CONSTRAINT ${quote(it, dialect)} " }
+                .orEmpty()
+            val columns = fk.columns.joinToString(", ") { quote(it, dialect) }
+            val referencedColumns = fk.referencedColumns.joinToString(", ") { quote(it, dialect) }
+            lines.add("    ${name}FOREIGN KEY ($columns) REFERENCES ${quote(fk.referencedTable, dialect)}($referencedColumns)")
         }
 
         sb.append(lines.joinToString(",\n"))
         sb.append("\n);")
         return sb.toString()
+    }
+
+    private companion object {
+        val BARE_IDENTIFIER = Regex("""[A-Za-z_][A-Za-z0-9_$]*""")
+        val LINE_BREAKS = Regex("""[\r\n]+""")
+
+        // Reserved in PostgreSQL and in standard SQL: a table or column can only carry
+        // one of these names if its definition quoted it, so quoting it back is exact.
+        val RESERVED_WORDS = setOf(
+            "ALL", "ANALYSE", "ANALYZE", "AND", "ANY", "ARRAY", "AS", "ASC", "ASYMMETRIC", "AUTHORIZATION",
+            "BINARY", "BOTH", "CASE", "CAST", "CHECK", "COLLATE", "COLLATION", "COLUMN", "CONCURRENTLY",
+            "CONSTRAINT", "CREATE", "CROSS", "CURRENT_CATALOG", "CURRENT_DATE", "CURRENT_ROLE",
+            "CURRENT_SCHEMA", "CURRENT_TIME", "CURRENT_TIMESTAMP", "CURRENT_USER", "DEFAULT", "DEFERRABLE",
+            "DESC", "DISTINCT", "DO", "ELSE", "END", "EXCEPT", "FALSE", "FETCH", "FOR", "FOREIGN", "FREEZE",
+            "FROM", "FULL", "GRANT", "GROUP", "HAVING", "ILIKE", "IN", "INITIALLY", "INNER", "INTERSECT",
+            "INTO", "IS", "ISNULL", "JOIN", "LATERAL", "LEADING", "LEFT", "LIKE", "LIMIT", "LOCALTIME",
+            "LOCALTIMESTAMP", "NATURAL", "NOT", "NOTNULL", "NULL", "OFFSET", "ON", "ONLY", "OR", "ORDER",
+            "OUTER", "OVERLAPS", "PLACING", "PRIMARY", "REFERENCES", "RETURNING", "RIGHT", "SELECT",
+            "SESSION_USER", "SIMILAR", "SOME", "SYMMETRIC", "TABLE", "TABLESAMPLE", "THEN", "TO", "TRAILING",
+            "TRUE", "UNION", "UNIQUE", "USER", "USING", "VARIADIC", "VERBOSE", "WHEN", "WHERE", "WINDOW", "WITH"
+        )
+
+        // Further words MySQL or SQLite reserve. Quoting never changes what a name means
+        // there, so this list can afford to be generous.
+        val LENIENT_DIALECT_RESERVED_WORDS = setOf(
+            "ADD", "ALTER", "BETWEEN", "BY", "CALL", "CHANGE", "CONDITION", "CONVERT", "CUBE", "CURSOR",
+            "DATABASE", "DELETE", "DESCRIBE", "DIV", "DROP", "EXISTS", "EXPLAIN", "FUNCTION", "GROUPS",
+            "IF", "INDEX", "INDEXED", "INSERT", "INTERVAL", "KEY", "KEYS", "KILL", "LINES", "LOAD", "LOCK",
+            "LOOP", "MATCH", "MOD", "OF", "OPTION", "OUT", "OVER", "PARTITION", "RANGE", "RANK", "READ",
+            "RECURSIVE", "REGEXP", "RELEASE", "RENAME", "REPLACE", "REQUIRE", "RETURN", "ROW", "ROWS",
+            "SCHEMA", "SET", "SHOW", "SIGNAL", "SQL", "SSL", "SYSTEM", "TRANSACTION", "TRIGGER", "UNLOCK",
+            "UPDATE", "USAGE", "USE", "VALUES", "WHILE", "WRITE", "XOR"
+        )
     }
 }

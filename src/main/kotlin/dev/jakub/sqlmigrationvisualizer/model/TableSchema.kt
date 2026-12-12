@@ -11,7 +11,13 @@ data class ColumnDef(
     val type: String,
     val nullable: Boolean = true,
     val defaultValue: String? = null,
-    val isPrimaryKey: Boolean = false
+    val isPrimaryKey: Boolean = false,
+    /**
+     * What the definition says beyond the fields above, as written: `UNIQUE`,
+     * `CHECK (…)`, `COLLATE …`, `AUTOINCREMENT`, `ON DELETE …`. It isn't interpreted;
+     * it is kept so that generated SQL can say what it leaves out.
+     */
+    val unmodeledConstraints: String? = null
 )
 
 /**
@@ -33,5 +39,11 @@ data class TableSchema(
     val name: String,
     val columns: List<ColumnDef>,
     val primaryKey: List<String> = emptyList(),
-    val foreignKeys: List<ForeignKey> = emptyList()
+    val foreignKeys: List<ForeignKey> = emptyList(),
+    /**
+     * Table-level definitions the fields above don't hold, as written: `UNIQUE (…)`,
+     * `CHECK (…)`, MySQL index lines, and a key whose `ON DELETE` / `ON UPDATE` or
+     * other trailing clause would be lost.
+     */
+    val unmodeledConstraints: List<String> = emptyList()
 )

@@ -1,10 +1,12 @@
 package dev.jakub.sqlmigrationvisualizer.generator
 
 import dev.jakub.sqlmigrationvisualizer.model.ColumnDef
+import dev.jakub.sqlmigrationvisualizer.model.ForeignKey
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
 import dev.jakub.sqlmigrationvisualizer.model.SchemaRenames
 import dev.jakub.sqlmigrationvisualizer.model.SchemaVersion
 import dev.jakub.sqlmigrationvisualizer.model.TableSchema
+import dev.jakub.sqlmigrationvisualizer.parser.SqlParser
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
@@ -226,6 +228,157 @@ class MigrationGeneratorTest {
         assertEquals(SchemaRenames(columns = mapOf("users" to mapOf("name" to "full_name"))), columnRename)
         assertEquals(SchemaRenames(tables = mapOf("users" to "accounts")), tableRename)
     }
+
+    @Test
+    fun `reserved words are quoted and other names stay bare`() {
+        val orders = TableSchema(
+            name = "order",
+            columns = listOf(
+                ColumnDef(name = "id", type = "INTEGER", nullable = false, isPrimaryKey = true),
+                ColumnDef(name = "group", type = "TEXT"),
+                ColumnDef(name = "key", type = "TEXT"),
+                ColumnDef(name = "user_id", type = "INTEGER")
+            ),
+            primaryKey = listOf("id"),
+            foreignKeys = listOf(ForeignKey(listOf("user_id"), "user", listOf("id"), constraintName = "fk_order_user"))
+        )
+        val from = SchemaVersion(MigrationVersion.of(1), emptyMap(), null)
+        val to = schemaVersion(2, orders)
+
+        val generic = generator.generateMigration(from, to)
+        val mysql = generator.generateMigration(from, to, SqlDialect.MYSQL)
+
+        assertContains(generic, "CREATE TABLE \"order\" (")
+        assertContains(generic, "    \"group\" TEXT,")
+        assertContains(generic, "    key TEXT,")
+        assertContains(generic, "    CONSTRAINT fk_order_user FOREIGN KEY (user_id) REFERENCES \"user\"(id)")
+        assertContains(mysql, "CREATE TABLE `order` (")
+        assertContains(mysql, "    `group` TEXT,")
+        assertContains(mysql, "    `key` TEXT,")
+        assertContains(mysql, "REFERENCES `user`(id)")
+        assertFalse(generic.contains("WARNING"), "nothing is left out of this table")
+    }
+
+    @Test
+    fun `reserved words are quoted in alter drop and rebuild statements`() {
+        val before = TableSchema(
+            name = "order",
+            columns = listOf(
+                ColumnDef(name = "id", type = "INTEGER", nullable = false, isPrimaryKey = true),
+                ColumnDef(name = "group", type = "TEXT"),
+                ColumnDef(name = "limit", type = "INTEGER")
+            ),
+            primaryKey = listOf("id")
+        )
+        val rebuilt = before.copy(columns = before.columns.dropLast(1) + ColumnDef(name = "select", type = "TEXT", defaultValue = "'x'"))
+        val grown = before.copy(columns = before.columns + ColumnDef(name = "where", type = "TEXT"))
+
+        val rebuild = generator.generateMigration(schemaVersion(1, before), schemaVersion(2, rebuilt), SqlDialect.SQLITE)
+        val addColumn = generator.generateMigration(schemaVersion(1, before), schemaVersion(2, grown), SqlDialect.POSTGRESQL)
+        val drop = generator.generateMigration(schemaVersion(1, before), SchemaVersion(MigrationVersion.of(2), emptyMap(), null))
+
+        assertContains(rebuild, "CREATE TABLE order__new (")
+        assertContains(rebuild, "INSERT INTO order__new (id, \"group\", \"select\")\nSELECT id, \"group\", 'x'\nFROM \"order\";")
+        assertContains(rebuild, "DROP TABLE \"order\";")
+        assertContains(rebuild, "ALTER TABLE order__new RENAME TO \"order\";")
+        assertContains(addColumn, "ALTER TABLE \"order\" ADD COLUMN \"where\" TEXT;")
+        assertContains(drop, "DROP TABLE IF EXISTS \"order\";")
+    }
+
+    @Test
+    fun `renaming a schema-qualified table back from its rebuild name drops the schema from the new name`() {
+        val before = TableSchema("public.users", listOf(ColumnDef("id", "BIGINT"), ColumnDef("legacy", "TEXT")))
+        val after = TableSchema("public.users", listOf(ColumnDef("id", "BIGINT")))
+
+        val sql = generator.generateMigration(schemaVersion(1, before), schemaVersion(2, after), SqlDialect.POSTGRESQL)
+
+        assertContains(sql, "CREATE TABLE public.users__new (")
+        assertContains(sql, "ALTER TABLE public.users__new RENAME TO users;")
+    }
+
+    @Test
+    fun `create table warns about the constraints it cannot write`() {
+        val to = parsed(
+            """
+            CREATE TABLE users (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+              org_id INTEGER REFERENCES orgs(id) ON DELETE CASCADE,
+              age INTEGER,
+              CHECK (age >= 0),
+              UNIQUE (org_id, email)
+            )
+            """.trimIndent()
+        )
+
+        val sql = generator.generateMigration(SchemaVersion(MigrationVersion.of(1), emptyMap(), null), to, SqlDialect.SQLITE)
+
+        assertContains(
+            sql,
+            """
+            -- WARNING: the statement below leaves out parts of users that this draft cannot write. Add them back by hand before running it:
+            --   id: AUTOINCREMENT
+            --   email: UNIQUE COLLATE NOCASE
+            --   org_id: ON DELETE CASCADE
+            --   CHECK (age >= 0)
+            --   UNIQUE (org_id, email)
+            CREATE TABLE users (
+            """.trimIndent()
+        )
+        assertContains(sql, "    email TEXT NOT NULL,")
+    }
+
+    @Test
+    fun `table rebuild warns about lost constraints indexes and triggers`() {
+        val from = parsed("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, legacy TEXT, CHECK (email <> ''))")
+        val to = parsed("CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT UNIQUE, CHECK (email <> ''))")
+
+        val sql = generator.generateMigration(from, to)
+
+        assertContains(sql, "-- WARNING: dropping users also drops its indexes and triggers")
+        assertContains(
+            sql,
+            """
+            -- WARNING: the statement below leaves out parts of users that this draft cannot write. Add them back by hand before running it:
+            --   email: UNIQUE
+            --   CHECK (email <> '')
+            CREATE TABLE users__new (
+            """.trimIndent()
+        )
+    }
+
+    @Test
+    fun `add column and MySQL modify column warn about the constraints they cannot write`() {
+        val from = parsed("CREATE TABLE users (id INT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50) COLLATE utf8mb4_bin)")
+        val to = parsed(
+            "CREATE TABLE users (id BIGINT PRIMARY KEY AUTO_INCREMENT, name VARCHAR(50) COLLATE utf8mb4_bin, email VARCHAR(255) UNIQUE, age INT)"
+        )
+
+        val sql = generator.generateMigration(from, to, SqlDialect.MYSQL)
+
+        assertContains(sql, "--   id: AUTO_INCREMENT\nALTER TABLE users MODIFY COLUMN id BIGINT PRIMARY KEY;")
+        assertContains(sql, "--   email: UNIQUE\nALTER TABLE users ADD COLUMN email VARCHAR(255);")
+        assertContains(sql, "\n\nALTER TABLE users ADD COLUMN age INT;")
+        assertFalse(sql.contains("name:"), "an untouched column needs no warning")
+    }
+
+    @Test
+    fun `MySQL rebuild says which foreign key names it could not keep`() {
+        val fk = ForeignKey(listOf("org_id"), "orgs", listOf("id"), constraintName = "fk_users_org")
+        val before = TableSchema("users", listOf(ColumnDef("org_id", "INT"), ColumnDef("legacy", "TEXT")), foreignKeys = listOf(fk))
+        val after = TableSchema("users", listOf(ColumnDef("org_id", "INT")), foreignKeys = listOf(fk))
+
+        val mysql = generator.generateMigration(schemaVersion(1, before), schemaVersion(2, after), SqlDialect.MYSQL)
+        val postgres = generator.generateMigration(schemaVersion(1, before), schemaVersion(2, after), SqlDialect.POSTGRESQL)
+
+        assertContains(mysql, "--   foreign key name fk_users_org")
+        assertContains(mysql, "    FOREIGN KEY (org_id) REFERENCES orgs(id)")
+        assertFalse(mysql.contains("CONSTRAINT fk_users_org"))
+        assertContains(postgres, "    CONSTRAINT fk_users_org FOREIGN KEY (org_id) REFERENCES orgs(id)")
+    }
+
+    private fun parsed(vararg statements: String): SchemaVersion =
+        SqlParser().buildSchemaTimeline(statements.toList(), emptyList()).single()
 
     private fun schemaVersion(version: Int, table: TableSchema): SchemaVersion =
         SchemaVersion(

@@ -122,7 +122,7 @@ class SqlParser {
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         private val DEFAULT_VALUE_PATTERN = Regex(
-            """DEFAULT\s+(.+?)(?=\s+(?:NOT\s+NULL|NULL\b|PRIMARY\s+KEY|REFERENCES\b|UNIQUE\b|CHECK\b|CONSTRAINT\b|COLLATE\b|COMMENT\b|GENERATED\b|AUTO_INCREMENT\b|ON\s+UPDATE\b)|$)""",
+            """(?<!\bSET\s{1,9})\bDEFAULT\s+(.+?)(?=\s+(?:NOT\s+NULL|NULL\b|PRIMARY\s+KEY|REFERENCES\b|UNIQUE\b|CHECK\b|CONSTRAINT\b|COLLATE\b|COMMENT\b|GENERATED\b|AUTO_INCREMENT\b|ON\s+UPDATE\b)|$)""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
         private val INLINE_REFERENCES_PATTERN = Regex(
@@ -141,6 +141,29 @@ class SqlParser {
             """PRIMARY\s+KEY\s*\(([^)]+)\)""",
             RegexOption.IGNORE_CASE
         )
+
+        // The column constraints ColumnDef and ForeignKey hold. They are matched against
+        // a definition whose brackets and strings are blanked out (see maskNested), so
+        // `CHECK (a IS NOT NULL)` is not taken for a NOT NULL; whatever they leave
+        // uncovered is what the model doesn't keep.
+        private const val OPTIONAL_CONSTRAINT_NAME = """(?:\bCONSTRAINT\s+$IDENTIFIER_SEGMENT\s+)?"""
+        private val MODELED_COLUMN_CONSTRAINT_PATTERNS = listOf(
+            DEFAULT_VALUE_PATTERN,
+            Regex("""${OPTIONAL_CONSTRAINT_NAME}NOT\s+NULL\b""", RegexOption.IGNORE_CASE),
+            Regex("""$OPTIONAL_CONSTRAINT_NAME(?<!\b(?:NOT|SET)\s{1,9})\bNULL\b""", RegexOption.IGNORE_CASE),
+            Regex("""${OPTIONAL_CONSTRAINT_NAME}PRIMARY\s+KEY\b(?:\s+(?:ASC|DESC)\b)?""", RegexOption.IGNORE_CASE),
+            Regex("""${OPTIONAL_CONSTRAINT_NAME}REFERENCES\s+$QUALIFIED_IDENTIFIER(?:\s*\(\s*\))?""", RegexOption.IGNORE_CASE)
+        )
+        // The name a table-level constraint or index line goes by, for DROP CONSTRAINT / DROP INDEX.
+        private val UNMODELED_CONSTRAINT_NAME_PATTERN = Regex(
+            """^(?:CONSTRAINT\s+($IDENTIFIER_SEGMENT)|(?:(?:UNIQUE|FULLTEXT|SPATIAL)\s+)?(?:INDEX|KEY)\s+($IDENTIFIER_SEGMENT)\s*(?:USING\b|\())""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ALTER_DROP_NAMED_PATTERN = Regex(
+            """ALTER\s+TABLE\s+$OPTIONAL_ONLY$QUALIFIED_IDENTIFIER\s+DROP\s+(?:INDEX|KEY|CHECK)\s+(?:IF\s+EXISTS\s+)?($IDENTIFIER_SEGMENT)""",
+            RegexOption.IGNORE_CASE
+        )
+        private val WHITESPACE_PATTERN = Regex("""\s+""")
     }
 
     /**
@@ -291,7 +314,9 @@ class SqlParser {
             val referencedTable = normalizeIdentifier(match.groupValues[4])
             val referencedColumns = splitIdentifierList(match.groupValues.getOrElse(5) { "" })
             schema[tableName] = existing.copy(
-                foreignKeys = existing.foreignKeys + ForeignKey(columns, referencedTable, referencedColumns, constraintName)
+                foreignKeys = existing.foreignKeys + ForeignKey(columns, referencedTable, referencedColumns, constraintName),
+                unmodeledConstraints = existing.unmodeledConstraints +
+                    listOfNotNull(keyWithUnmodeledTail(trimmed, FOREIGN_KEY_PATTERN.find(trimmed)))
             )
             return
         }
@@ -313,6 +338,7 @@ class SqlParser {
             val tableName = normalizeIdentifier(match.groupValues[1])
             val constraintName = normalizeIdentifier(match.groupValues[2])
             removeForeignKeyByConstraintName(schema, tableName, constraintName)
+            removeUnmodeledConstraint(schema, tableName, constraintName)
             return
         }
 
@@ -322,6 +348,7 @@ class SqlParser {
             if (!removeForeignKeyByConstraintName(schema, tableName, constraintName)) {
                 dropPrimaryKeyIfMatchingConstraint(schema, tableName, constraintName)
             }
+            removeUnmodeledConstraint(schema, tableName, constraintName)
             return
         }
 
@@ -336,7 +363,10 @@ class SqlParser {
             val tableName = normalizeIdentifier(match.groupValues[1])
             val existing = schema[tableName] ?: return
             val definition = match.groupValues[4].trim()
-            if (match.groupValues[2].isEmpty() && NON_COLUMN_DEFINITION_PATTERN.containsMatchIn(definition)) return
+            if (match.groupValues[2].isEmpty() && NON_COLUMN_DEFINITION_PATTERN.containsMatchIn(definition)) {
+                schema[tableName] = existing.copy(unmodeledConstraints = existing.unmodeledConstraints + oneLine(definition))
+                return
+            }
             val newColumn = parseColumnDefinition(definition) ?: return
             val ifNotExists = match.groupValues[3].isNotEmpty()
             if (ifNotExists && existing.columns.any { it.name.equals(newColumn.name, ignoreCase = true) }) return
@@ -362,7 +392,12 @@ class SqlParser {
         ALTER_DROP_COLUMN_PATTERN.find(trimmed)?.let { match ->
             val tableName = normalizeIdentifier(match.groupValues[1])
             val target = match.groupValues[3]
-            if (match.groupValues[2].isEmpty() && target.uppercase() in DROPPED_NON_COLUMNS) return
+            if (match.groupValues[2].isEmpty() && target.uppercase() in DROPPED_NON_COLUMNS) {
+                ALTER_DROP_NAMED_PATTERN.find(trimmed)?.let { named ->
+                    removeUnmodeledConstraint(schema, tableName, normalizeIdentifier(named.groupValues[2]))
+                }
+                return
+            }
             val columnName = normalizeIdentifier(target).substringAfterLast('.')
             dropColumn(schema, tableName, columnName)
             renames?.columnDropped(tableName, columnName)
@@ -484,6 +519,7 @@ class SqlParser {
         val columns = mutableListOf<ColumnDef>()
         val foreignKeys = mutableListOf<ForeignKey>()
         val primaryKeyColumns = mutableListOf<String>()
+        val unmodeledConstraints = mutableListOf<String>()
 
         // Split by commas but respect parentheses
         val parts = splitByTopLevelComma(body)
@@ -497,6 +533,8 @@ class SqlParser {
             if (pkMatch != null) {
                 // Table-level PRIMARY KEY constraint
                 primaryKeyColumns.addAll(splitIdentifierList(pkMatch.groupValues[1]))
+                // Its name, or what follows the column list (`ON CONFLICT …`), is not kept.
+                if (pkMatch.range != trimmedPart.indices) unmodeledConstraints.add(oneLine(trimmedPart))
             } else if (fkMatch != null) {
                 // FOREIGN KEY constraint
                 val constraintName = fkMatch.groupValues[1].takeIf { it.isNotBlank() }?.let(::normalizeIdentifier)
@@ -504,8 +542,9 @@ class SqlParser {
                 val refTable = normalizeIdentifier(fkMatch.groupValues[3])
                 val refColumns = splitIdentifierList(fkMatch.groupValues.getOrElse(4) { "" })
                 foreignKeys.add(ForeignKey(fkColumns, refTable, refColumns, constraintName))
+                keyWithUnmodeledTail(trimmedPart, fkMatch)?.let(unmodeledConstraints::add)
             } else if (NON_COLUMN_DEFINITION_PATTERN.containsMatchIn(trimmedPart)) {
-                // Skip other constraints and indexes
+                unmodeledConstraints.add(oneLine(trimmedPart))
             } else {
                 // Parse as column definition
                 parseColumnDefinition(trimmedPart)?.let { column ->
@@ -522,8 +561,67 @@ class SqlParser {
             name = tableName,
             columns = columns,
             primaryKey = primaryKeyColumns,
-            foreignKeys = foreignKeys
+            foreignKeys = foreignKeys,
+            unmodeledConstraints = unmodeledConstraints
         )
+    }
+
+    /** The whole PRIMARY KEY / FOREIGN KEY definition, when more follows the part the model keeps. */
+    private fun keyWithUnmodeledTail(definition: String, key: MatchResult?): String? {
+        if (key == null || definition.substring(key.range.last + 1).isBlank()) return null
+        return oneLine(definition.substring(key.range.first))
+    }
+
+    private fun unmodeledColumnConstraints(constraints: String): String? {
+        val masked = maskNested(constraints)
+        val modeled = MODELED_COLUMN_CONSTRAINT_PATTERNS.flatMap { pattern -> pattern.findAll(masked).map { it.range } }
+        val unmodeled = constraints.mapIndexed { index, char -> if (modeled.any { index in it }) ' ' else char }
+        return oneLine(unmodeled.joinToString("")).takeIf { it.isNotEmpty() }
+    }
+
+    /** [text] with whatever stands inside brackets or 'strings' blanked out, position for position. */
+    private fun maskNested(text: String): String {
+        val masked = StringBuilder(text.length)
+        var depth = 0
+        var inString = false
+        for (char in text) {
+            val visible = when {
+                inString -> {
+                    if (char == '\'') inString = false
+                    !inString && depth == 0
+                }
+                char == '\'' -> {
+                    inString = true
+                    depth == 0
+                }
+                char == '(' -> depth++ == 0
+                char == ')' -> {
+                    if (depth > 0) depth--
+                    depth == 0
+                }
+                else -> depth == 0
+            }
+            masked.append(if (visible) char else ' ')
+        }
+        return masked.toString()
+    }
+
+    private fun oneLine(text: String): String = text.replace(WHITESPACE_PATTERN, " ").trim()
+
+    private fun removeUnmodeledConstraint(
+        schema: MutableMap<String, TableSchema>,
+        tableName: String,
+        constraintName: String
+    ) {
+        val existing = schema[tableName] ?: return
+        val kept = existing.unmodeledConstraints.filterNot { definition ->
+            val match = UNMODELED_CONSTRAINT_NAME_PATTERN.find(definition) ?: return@filterNot false
+            val name = match.groupValues[1].ifEmpty { match.groupValues[2] }
+            normalizeIdentifier(name).equals(constraintName, ignoreCase = true)
+        }
+        if (kept.size != existing.unmodeledConstraints.size) {
+            schema[tableName] = existing.copy(unmodeledConstraints = kept)
+        }
     }
 
     /**
@@ -587,7 +685,8 @@ class SqlParser {
             type = columnType,
             nullable = !isNotNull,
             defaultValue = defaultValue,
-            isPrimaryKey = isPrimary
+            isPrimaryKey = isPrimary,
+            unmodeledConstraints = unmodeledColumnConstraints(rest)
         )
     }
 

@@ -18,7 +18,7 @@
 ## Schema Diff
 
 6. Open **Schema Diff** and pick two versions in the from and to dropdowns. Open each dropdown with the keyboard too (Enter, Space or ↓; Home, End and Escape inside the list). The summary and the side-by-side tables show what changed between them. Restart the IDE: with **Remember selected versions in Schema Diff** on, the same pair comes back. Switch off **Show unchanged columns in diff view**: only changed columns remain.
-7. Pick two versions that differ and click **Generate migration**. The **Generated Migration** dialog shows the SQL in the dialect chosen in Settings (**Preferred generator dialect**): for SQLite a column change becomes the rebuild wrapped in `PRAGMA foreign_keys` guards, for PostgreSQL an `ALTER COLUMN`. **Copy** copies it with a toast, **Save As…** opens a native save dialog, and **Edit as Draft** moves it into the migration editor.
+7. Pick two versions that differ and click **Generate migration**. The **Generated Migration** dialog shows the SQL in the dialect chosen in Settings (**Preferred generator dialect**): for SQLite a column change becomes the rebuild wrapped in `PRAGMA foreign_keys` guards, for PostgreSQL an `ALTER COLUMN`. If the changed table has a `UNIQUE` or `CHECK` constraint, an `AUTOINCREMENT` column or an `ON DELETE` action, a `-- WARNING:` comment above the `CREATE TABLE` (or `ADD COLUMN`) lists each of them, and the rebuild warns that indexes and triggers go with the dropped table. A table or column named with a reserved word (`order`, `group`) is quoted. **Copy** copies it with a toast, **Save As…** opens a native save dialog, and **Edit as Draft** moves it into the migration editor.
 
 ## ER Diagram
 
