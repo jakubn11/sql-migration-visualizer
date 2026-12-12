@@ -50,7 +50,8 @@ class SchemaChangePromptService(
         var pendingBaselineHash: String = "",
         var pendingMigrationSql: String = "",
         var lastNotificationHash: String = "",
-        var lastMigrationFingerprint: String = ""
+        var lastMigrationFingerprint: String = "",
+        var historyBaselineChoice: String = HistoryBaselineChoice.NONE
     )
 
     private data class Snapshot(
@@ -70,6 +71,7 @@ class SchemaChangePromptService(
     private val settings = VisualizerSettings.getInstance(project)
     private val alarm = Alarm(Alarm.ThreadToUse.POOLED_THREAD, this)
     private var activeNotification: Notification? = null
+    private var baselineQuestion: Notification? = null
 
     init {
         initializeSnapshot()
@@ -132,6 +134,8 @@ class SchemaChangePromptService(
         snapshotService.invalidate()
         activeNotification?.expire()
         activeNotification = null
+        baselineQuestion?.expire()
+        baselineQuestion = null
         pushPendingSuggestionToPanel()
         scheduleCheck(SuggestionTrigger.INITIALIZE)
     }
@@ -179,15 +183,18 @@ class SchemaChangePromptService(
         )
     }
 
-    fun getTimelineBaselineStatements(hasMigrations: Boolean): List<String> {
-        if (!hasMigrations) return emptyList()
-        if (myState.historyBaselineStatements.isNotEmpty()) {
-            return myState.historyBaselineStatements
+    fun getTimelineBaselineStatements(hasMigrations: Boolean): List<String> =
+        SchemaChangePromptStateCalculator.timelineBaseline(myState, hasMigrations)
+
+    /** Records the answer to [showBaselineQuestion] and redraws the timeline from the chosen start. */
+    fun chooseHistoryBaseline(choice: String) {
+        myState = myState.copy(historyBaselineChoice = choice)
+        baselineQuestion?.expire()
+        baselineQuestion = null
+        ApplicationManager.getApplication().invokeLater {
+            if (project.isDisposed) return@invokeLater
+            MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
         }
-        if (myState.trackedBaselineStatements.isNotEmpty()) {
-            return myState.trackedBaselineStatements
-        }
-        return emptyList()
     }
 
     private fun scheduleCheck(trigger: SuggestionTrigger) {
@@ -228,6 +235,43 @@ class SchemaChangePromptService(
 
         if (calculation.shouldShowPrompt) {
             showGeneratePrompt()
+        }
+
+        if (myState.historyBaselineChoice == HistoryBaselineChoice.ASK && baselineQuestion == null) {
+            showBaselineQuestion()
+        }
+    }
+
+    /**
+     * Asks where the migration history starts, for a project that already had migrations when the plugin first
+     * saw it (see [HistoryBaselineChoice]). Shown once per session while unanswered; the answer is kept, and
+     * Reset Cached Baseline in the settings asks again.
+     */
+    private fun showBaselineQuestion() {
+        ApplicationManager.getApplication().invokeLater {
+            if (project.isDisposed || baselineQuestion != null) return@invokeLater
+            if (myState.historyBaselineChoice != HistoryBaselineChoice.ASK) return@invokeLater
+
+            val notification = NotificationGroupManager.getInstance()
+                .getNotificationGroup("SQL Migration Visualizer")
+                .createNotification(
+                    "Where does your migration history start?",
+                    "This project already has migrations, so the visualizer can't tell what the database " +
+                        "looked like before the first one. Do the migrations build the schema from an empty " +
+                        "database, or do they start from your schema files as they are now? Until you answer, " +
+                        "the timeline starts from an empty database.",
+                    NotificationType.INFORMATION
+                )
+
+            notification.addAction(NotificationAction.createSimpleExpiring("From an empty database") {
+                chooseHistoryBaseline(HistoryBaselineChoice.EMPTY)
+            })
+            notification.addAction(NotificationAction.createSimpleExpiring("From the current schema files") {
+                chooseHistoryBaseline(HistoryBaselineChoice.SCHEMA_FILES)
+            })
+
+            baselineQuestion = notification
+            notification.notify(project)
         }
     }
 
@@ -391,6 +435,7 @@ class SchemaChangePromptService(
 
     override fun dispose() {
         activeNotification?.expire()
+        baselineQuestion?.expire()
         alarm.cancelAllRequests()
     }
 }

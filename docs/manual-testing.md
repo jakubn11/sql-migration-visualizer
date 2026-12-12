@@ -35,6 +35,8 @@
 
 13. Change a `CREATE TABLE` in a baseline schema file (e.g. add a column to a SQLDelight `.sq` file) and save it with ⌘S. The **Pending Migration** banner appears with a risk badge. Adding a `NOT NULL` column without a default shows high risk; a nullable column shows low risk. **Review Draft** loads the SQL into the editor, **Create Suggested Migration** writes it to the preferred migration directory (if no directory has been chosen yet, it asks you to choose one first), and **Cancel Pending** dismisses it. Switch off **Suggest pending migration after explicit save**: saving no longer raises the banner.
 
+13a. Open a project that already has migrations and that the plugin has not seen (or click **Reset Cached Baseline** in the settings), e.g. a SQLDelight project whose `.sq` file holds the latest schema and a `1.sqm` that adds a column to it. A notification asks **Where does your migration history start?**, and meanwhile the timeline starts from an empty database. **From an empty database** keeps it that way; **From the current schema files** starts the timeline from the `.sq` file as it was, so the `.sqm` column then appears twice. Reopen the project: the answer is kept and nothing is asked. A project with no migrations when first opened is never asked.
+
 ## Validation
 
 14. Open **Validation**. Its tab badge shows the number of issues, and the summary shows only non-zero counts (and disappears when everything is zero). Create a version gap (`1.sql`, `3.sql`), an empty migration, a `BEGIN TRANSACTION`, a `DROP TABLE`, and an `ALTER TABLE` on a table that doesn't exist. Each one is reported. `ALTER TABLE IF EXISTS` is not reported, and neither are dotted (`V1.1__…`) or timestamp versions.

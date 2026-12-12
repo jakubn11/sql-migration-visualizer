@@ -147,7 +147,7 @@ class VisualizerConfigurable(private val project: Project) : Configurable {
                             project.getService(SchemaChangePromptService::class.java).resetCachedBaseline()
                             MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
                         }
-                    }.comment("Use this if the timeline or pending migration state is out of sync with your current schema files.")
+                    }.comment("Use this if the timeline or pending migration state is out of sync with your current schema files. If the project has migrations, you are asked again where its history starts.")
                 }
             }
         }

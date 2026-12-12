@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A project that already had migrations when the plugin first saw it no longer gets every migration applied twice. The timeline started from the schema files as they were at that moment and replayed the migrations on top, so in a SQLDelight project, whose `.sq` files already hold the latest schema, `ALTER TABLE users ADD COLUMN email` showed `users` with `email` twice and validation reported the duplicate. Nothing records what the database looked like before the first migration, so the plugin now asks once: **From an empty database** (the migrations build the whole schema) or **From the current schema files** (they are the state before the first migration, as with a baseline dump). Until you answer, the timeline starts from an empty database. The answer is kept with the project; **Reset Cached Baseline** in the settings asks again. A project the plugin saw before its first migration is not asked, and neither is one whose start was recorded by an earlier version
+
 ## [1.5.11] - 2026-12-12
 
 ### Changed

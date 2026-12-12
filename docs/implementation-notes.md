@@ -23,6 +23,8 @@ dev.jakub.sqlmigrationvisualizer/
 └── watcher/          SchemaChangePromptService, SchemaChangePromptStateCalculator
 ```
 
+**Where the timeline starts** (`HistoryBaselineChoice`, in `watcher/SchemaChangePromptStateCalculator.kt`). The timeline's v0 is the history baseline: the schema files as they were when the plugin first saw the project. That is right when the project had no migrations then — every migration since was written against it. When migrations already existed, the schema files can be either the state before the first one (a baseline dump) or the latest state with every migration folded in (SQLDelight's `.sq`), and replaying the migrations onto the latter repeats each change. The true start can't be recovered in general, so the user is asked once (`historyBaselineChoice`: `ask` → `empty` or `schema-files`), and v0 is empty while the question is open. State saved before 1.5.12 has the choice `""` and keeps its recorded start. **Reset Cached Baseline** clears the state, which asks again.
+
 ## Migration File Patterns Recognised
 
 Moved here word for word from AGENTS.md (2026-11-28).
