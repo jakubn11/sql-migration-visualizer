@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Undo for the panel's file actions.** Deleting a migration, renumbering a duplicate, saving an edited migration and creating one from the panel are now named IDE commands that **Edit → Undo** (⌘Z) takes back from anywhere in the IDE: a deleted migration comes back, a renumbered one gets its old name. They were plain writes with nothing to undo, so a delete was final. An edit is written through the file's document, which also keeps an open editor in step.
+
+### Fixed
+
+- **Additional migration directories are read.** The setting only fed the guess for where new migrations go; the scan never looked there, so a folder under `build/`, a dot-folder such as `.db/migrations`, or one outside the project never joined the timeline, although the settings page and the manual tests said it would. Those folders are now scanned and watched (a relative entry starts at the project root), changing the list rescans straight away, and a folder the project scan already reaches isn't read twice. Files outside the project are shown but, as before, can't be edited, deleted or renumbered from the panel.
+
+### Changed
+
+- **Per-person state moved out of the shared settings file.** The ER diagram's table positions, the last two versions compared, and the schema-change tracking (`SqlDelightSchemaChangePrompt.xml`: the starting-schema answer and the hashes of the schema files) changed on almost every drag or save, and lived in `.idea` files teams commit. They are now kept in the workspace file (`.idea/workspace.xml`), which is per person. Values saved by earlier versions are read once and carried over, so nothing is lost; the shared files stop changing.
+
 ## [1.5.13] - 2026-12-12
 
 ### Fixed

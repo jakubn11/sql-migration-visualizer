@@ -7,6 +7,8 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.project.Project
 import dev.jakub.sqlmigrationvisualizer.generator.SqlDialect
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
+import com.intellij.util.xmlb.annotations.OptionTag
+import com.intellij.util.xmlb.annotations.Transient
 import kotlinx.serialization.Serializable
 
 @Service(Service.Level.PROJECT)
@@ -14,7 +16,10 @@ import kotlinx.serialization.Serializable
     name = "SqlMigrationVisualizerSettings",
     storages = [Storage("SqlMigrationVisualizer.xml")]
 )
-class VisualizerSettings : PersistentStateComponent<VisualizerSettings.State> {
+class VisualizerSettings(
+    // Null in unit tests: the workspace-held fields then live in memory only.
+    private val project: Project? = null
+) : PersistentStateComponent<VisualizerSettings.State> {
 
     @Serializable
     data class ErTablePosition(
@@ -30,10 +35,14 @@ class VisualizerSettings : PersistentStateComponent<VisualizerSettings.State> {
         var preferredSqlDialect: String = "generic",
         var erShowGrid: Boolean = true,
         var erLayoutColumns: Int = 0,
+        // Held in VisualizerWorkspaceState (the workspace file); never written here.
+        @get:Transient
         var erTablePositions: Map<String, Map<String, ErTablePosition>> = emptyMap(),
         var diffShowUnchangedColumns: Boolean = true,
         var rememberDiffSelections: Boolean = true,
+        @get:Transient
         var lastDiffFromVersion: String = "",
+        @get:Transient
         var lastDiffToVersion: String = "",
         var searchResultLimit: Int = 20,
         var validateOnRefresh: Boolean = true,
@@ -42,30 +51,97 @@ class VisualizerSettings : PersistentStateComponent<VisualizerSettings.State> {
         var autoOpenCreatedMigration: Boolean = true,
         var defaultMigrationDirectory: String = "",
         var additionalMigrationDirectories: String = "",
-        var migrationFileNamePattern: String = "{version}"
+        var migrationFileNamePattern: String = "{version}",
+        // What 1.5.13 and earlier wrote to the shared file under these names. Read once,
+        // moved to the workspace file, and left empty, so they are not written again.
+        @get:OptionTag("erTablePositions")
+        @kotlinx.serialization.Transient
+        var legacyErTablePositions: Map<String, Map<String, ErTablePosition>> = emptyMap(),
+        @get:OptionTag("lastDiffFromVersion")
+        @kotlinx.serialization.Transient
+        var legacyLastDiffFromVersion: String = "",
+        @get:OptionTag("lastDiffToVersion")
+        @kotlinx.serialization.Transient
+        var legacyLastDiffToVersion: String = ""
     )
 
     private var myState = State()
 
-    override fun getState(): State = myState
+    private val workspace: VisualizerWorkspaceState? by lazy {
+        project?.let { VisualizerWorkspaceState.getInstance(it) }
+    }
+
+    @Volatile
+    private var workspacePulled = false
+
+    override fun getState(): State {
+        pullWorkspace()
+        return myState
+    }
 
     override fun loadState(state: State) {
-        myState = state.sanitized()
+        val loaded = state.sanitized()
+        val legacyPositions = loaded.legacyErTablePositions
+        val legacyFrom = loaded.legacyLastDiffFromVersion
+        val legacyTo = loaded.legacyLastDiffToVersion
+        val cleared = loaded.copy(
+            legacyErTablePositions = emptyMap(),
+            legacyLastDiffFromVersion = "",
+            legacyLastDiffToVersion = ""
+        )
+        val workspace = workspace
+        if (workspace == null) {
+            myState = cleared.copy(
+                erTablePositions = legacyPositions.ifEmpty { loaded.erTablePositions },
+                lastDiffFromVersion = legacyFrom.ifEmpty { loaded.lastDiffFromVersion },
+                lastDiffToVersion = legacyTo.ifEmpty { loaded.lastDiffToVersion }
+            )
+            workspacePulled = true
+            return
+        }
+        // A workspace that already holds values wins: the shared file's copy may be
+        // someone else's, committed before the move.
+        workspace.update {
+            copy(
+                erTablePositions = erTablePositions.ifEmpty { legacyPositions },
+                lastDiffFromVersion = lastDiffFromVersion.ifEmpty { legacyFrom },
+                lastDiffToVersion = lastDiffToVersion.ifEmpty { legacyTo }
+            )
+        }
+        myState = cleared
+        workspacePulled = false
+        pullWorkspace()
+    }
+
+    private fun pullWorkspace() {
+        if (workspacePulled) return
+        val held = workspace?.state
+        if (held != null) {
+            myState = myState.copy(
+                erTablePositions = held.erTablePositions.mapValues { (_, positions) -> positions.sanitizedPositions() },
+                lastDiffFromVersion = sanitizeVersion(held.lastDiffFromVersion),
+                lastDiffToVersion = sanitizeVersion(held.lastDiffToVersion)
+            )
+        }
+        workspacePulled = true
     }
 
     fun saveErLayout(version: String, positions: Map<String, ErTablePosition>) {
         val versionKey = version.trim()
         if (versionKey.isEmpty()) return
+        pullWorkspace()
 
         myState = myState.copy(
             erTablePositions = myState.erTablePositions.toMutableMap().apply {
                 this[versionKey] = positions.sanitizedPositions()
             }
         )
+        workspace?.update { copy(erTablePositions = myState.erTablePositions) }
     }
 
     fun clearErLayouts() {
         myState = myState.copy(erTablePositions = emptyMap())
+        workspace?.update { copy(erTablePositions = emptyMap()) }
     }
 
     fun rememberMigrationDirectory(directory: String) {
@@ -81,10 +157,14 @@ class VisualizerSettings : PersistentStateComponent<VisualizerSettings.State> {
     }
 
     fun saveDiffSelection(fromVersion: String, toVersion: String) {
+        pullWorkspace()
         myState = myState.copy(
             lastDiffFromVersion = sanitizeVersion(fromVersion),
             lastDiffToVersion = sanitizeVersion(toVersion)
         )
+        workspace?.update {
+            copy(lastDiffFromVersion = myState.lastDiffFromVersion, lastDiffToVersion = myState.lastDiffToVersion)
+        }
     }
 
     fun configuredMigrationDirectories(): List<String> =
@@ -103,6 +183,11 @@ class VisualizerSettings : PersistentStateComponent<VisualizerSettings.State> {
             },
             lastDiffFromVersion = sanitizeVersion(lastDiffFromVersion),
             lastDiffToVersion = sanitizeVersion(lastDiffToVersion),
+            legacyErTablePositions = legacyErTablePositions.mapValues { (_, positions) ->
+                positions.sanitizedPositions()
+            },
+            legacyLastDiffFromVersion = sanitizeVersion(legacyLastDiffFromVersion),
+            legacyLastDiffToVersion = sanitizeVersion(legacyLastDiffToVersion),
             searchResultLimit = searchResultLimit.coerceIn(5, 100),
             defaultMigrationDirectory = defaultMigrationDirectory.trim(),
             additionalMigrationDirectories = additionalMigrationDirectories.trim(),

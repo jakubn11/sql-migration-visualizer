@@ -1,15 +1,19 @@
 package dev.jakub.sqlmigrationvisualizer.settings
 
+import com.intellij.openapi.util.JDOMUtil
+import com.intellij.util.xmlb.SkipDefaultsSerializationFilter
 import com.intellij.util.xmlb.XmlSerializer
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class VisualizerSettingsTest {
 
     @Test
-    fun `ER table positions survive IntelliJ XML serialization`() {
-        val state = VisualizerSettings.State(
+    fun `ER table positions survive IntelliJ XML serialization in the workspace state`() {
+        val state = VisualizerWorkspaceState.State(
             erTablePositions = mapOf(
                 "3" to mapOf(
                     "users" to VisualizerSettings.ErTablePosition(x = 12.5, y = -4.0)
@@ -19,7 +23,7 @@ class VisualizerSettingsTest {
 
         val restored = XmlSerializer.deserialize(
             XmlSerializer.serialize(state),
-            VisualizerSettings.State::class.java
+            VisualizerWorkspaceState.State::class.java
         )
 
         val position = restored.erTablePositions["3"]?.get("users")
@@ -101,5 +105,59 @@ class VisualizerSettingsTest {
         assertNotNull(position)
         assertEquals(42.0, position.x)
         assertEquals(0.0, position.y)
+    }
+
+    @Test
+    fun `the shared settings file no longer gets the ER layout or the diff selection`() {
+        val state = VisualizerSettings.State(
+            erTablePositions = mapOf("3" to mapOf("users" to VisualizerSettings.ErTablePosition(1.0, 2.0))),
+            lastDiffFromVersion = "1",
+            lastDiffToVersion = "2",
+            preferredSqlDialect = "postgresql"
+        )
+
+        // As the IDE saves a component: values equal to the defaults are left out.
+        val xml = JDOMUtil.write(XmlSerializer.serialize(state, SkipDefaultsSerializationFilter()))
+
+        assertFalse(xml.contains("erTablePositions"), xml)
+        assertFalse(xml.contains("lastDiff"), xml)
+        assertTrue(xml.contains("postgresql"), xml)
+    }
+
+    @Test
+    fun `values written by 1_5_13 and earlier are still read from the shared file`() {
+        val legacy = JDOMUtil.load(
+            """
+            <State>
+              <option name="erTablePositions">
+                <map>
+                  <entry key="2">
+                    <value>
+                      <map>
+                        <entry key="orders">
+                          <value><ErTablePosition><option name="x" value="7.0" /><option name="y" value="9.0" /></ErTablePosition></value>
+                        </entry>
+                      </map>
+                    </value>
+                  </entry>
+                </map>
+              </option>
+              <option name="lastDiffFromVersion" value="1" />
+              <option name="lastDiffToVersion" value="3" />
+            </State>
+            """.trimIndent()
+        )
+        val settings = VisualizerSettings()
+
+        settings.loadState(XmlSerializer.deserialize(legacy, VisualizerSettings.State::class.java))
+
+        val position = settings.state.erTablePositions["2"]?.get("orders")
+        assertNotNull(position)
+        assertEquals(7.0, position.x)
+        assertEquals("1", settings.state.lastDiffFromVersion)
+        assertEquals("3", settings.state.lastDiffToVersion)
+        // Moved out: the next save writes none of it back to the shared file.
+        assertEquals(emptyMap(), settings.state.legacyErTablePositions)
+        assertFalse(JDOMUtil.write(XmlSerializer.serialize(settings.state, SkipDefaultsSerializationFilter())).contains("erTablePositions"))
     }
 }

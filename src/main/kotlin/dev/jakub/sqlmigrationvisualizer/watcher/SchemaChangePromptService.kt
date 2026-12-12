@@ -27,6 +27,7 @@ import com.intellij.openapi.components.PersistentStateComponent
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.State
 import com.intellij.openapi.components.Storage
+import com.intellij.openapi.components.StoragePathMacros
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ThrowableComputable
 import com.intellij.openapi.wm.ToolWindowManager
@@ -36,7 +37,13 @@ import java.security.MessageDigest
 @Service(Service.Level.PROJECT)
 @State(
     name = "SqlDelightSchemaChangePromptState",
-    storages = [Storage("SqlDelightSchemaChangePrompt.xml")]
+    // The workspace file: the tracked schema hashes and statements describe this working
+    // copy and change on every save, so a shared .idea file churned for the whole team.
+    // The old file is still read once (deprecated) and dropped when the state is saved.
+    storages = [
+        Storage(StoragePathMacros.WORKSPACE_FILE),
+        Storage("SqlDelightSchemaChangePrompt.xml", deprecated = true)
+    ]
 )
 class SchemaChangePromptService(
     private val project: Project

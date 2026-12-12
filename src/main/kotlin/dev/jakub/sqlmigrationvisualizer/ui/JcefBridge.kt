@@ -16,10 +16,12 @@ import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
+import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
@@ -136,8 +138,8 @@ class JcefBridge(
                 requireWithinProject(filePath)
 
                 ApplicationManager.getApplication().invokeLater {
-                    WriteCommandAction.runWriteCommandAction(project) {
-                        val virtualFile = writeUtf8File(filePath, content)
+                    undoableCommand("Save Migration ${File(filePath).name}") {
+                        val virtualFile = writeUtf8FileUndoably(filePath, content)
                         if (openAfterSave) {
                             OpenFileDescriptor(project, virtualFile).navigate(true)
                         }
@@ -216,8 +218,8 @@ class JcefBridge(
                 val filePath = File(directory, fileName).absolutePath
 
                 ApplicationManager.getApplication().invokeLater {
-                    WriteCommandAction.runWriteCommandAction(project) {
-                        val virtualFile = writeUtf8File(filePath, content)
+                    undoableCommand("Create Migration $fileName") {
+                        val virtualFile = writeUtf8FileUndoably(filePath, content)
                         settings.rememberMigrationDirectory(directory)
                         settingsState = settings.state
                         if (settings.state.autoOpenCreatedMigration) {
@@ -263,7 +265,7 @@ class JcefBridge(
                 requireWithinProject(filePath)
                 ApplicationManager.getApplication().invokeLater {
                     try {
-                        WriteAction.run<Throwable> {
+                        undoableCommand("Delete Migration ${File(filePath).name}") {
                             val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
                                 ?: throw IllegalStateException("Migration file not found: $filePath")
                             FileEditorManager.getInstance(project).closeFile(virtualFile)
@@ -291,7 +293,7 @@ class JcefBridge(
                 val newVersion = MigrationFileNaming.nextFreeVersion(schemaVersions.map { it.version })
                 ApplicationManager.getApplication().invokeLater {
                     try {
-                        WriteAction.run<Throwable> {
+                        undoableCommand("Renumber Migration ${File(filePath).name}") {
                             val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
                                 ?: throw IllegalStateException("Migration file not found: $filePath")
                             val newName = MigrationFileNaming.renumberFileName(virtualFile.name, newVersion)
@@ -616,6 +618,41 @@ class JcefBridge(
             cursor = cursor.parentFile
         }
         throw IllegalArgumentException("Path is outside the project: $path")
+    }
+
+    /**
+     * Runs a panel action on project files as a named, project-wide undoable command, so
+     * Edit | Undo (⌘Z) takes it back from anywhere in the IDE, not only from the file's
+     * editor: a deleted migration comes back, a renumbered one gets its name back, a
+     * save is reverted. A plain write action records nothing to undo.
+     */
+    private fun undoableCommand(name: String, action: () -> Unit) {
+        WriteCommandAction.writeCommandAction(project)
+            .withName(name)
+            .withGlobalUndo()
+            .run<Throwable> { action() }
+    }
+
+    /**
+     * Writes through the file's document rather than straight to disk, which is what
+     * makes the change undoable (and keeps an open editor in step). The document wants
+     * `\n` line breaks; the file's own separator is restored when it is saved.
+     */
+    private fun writeUtf8FileUndoably(filePath: String, content: String): VirtualFile {
+        val ioFile = File(filePath)
+        val parentPath = ioFile.parent ?: throw IllegalArgumentException("Parent directory not found for $filePath")
+        val parentDir = VfsUtil.createDirectoryIfMissing(parentPath)
+            ?: throw IllegalStateException("Unable to create directory $parentPath")
+        val virtualFile = parentDir.findChild(ioFile.name) ?: parentDir.createChildData(this, ioFile.name)
+        val documentManager = FileDocumentManager.getInstance()
+        val document = documentManager.getDocument(virtualFile)
+        if (document == null) {
+            VfsUtil.saveText(virtualFile, content)
+            return virtualFile
+        }
+        document.setText(StringUtil.convertLineSeparators(content))
+        documentManager.saveDocument(document)
+        return virtualFile
     }
 
     private fun writeUtf8File(filePath: String, content: String): VirtualFile {

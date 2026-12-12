@@ -4,6 +4,7 @@ import dev.jakub.sqlmigrationvisualizer.model.BaselineSchemaFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
 import dev.jakub.sqlmigrationvisualizer.parser.MigrationScanner
 import dev.jakub.sqlmigrationvisualizer.parser.ScanImpact
+import dev.jakub.sqlmigrationvisualizer.settings.VisualizerSettings
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
@@ -28,7 +29,7 @@ class ProjectSchemaSnapshotService(
     private val project: Project
 ) : Disposable {
 
-    private val scanner = MigrationScanner(project)
+    private val scanner = MigrationScanner(project) { VisualizerSettings.getInstance(project).configuredMigrationDirectories() }
     private val lock = Any()
 
     @Volatile
@@ -125,7 +126,11 @@ class ProjectSchemaSnapshotService(
 
     private fun invalidateForEvent(event: VFileEvent) {
         val basePath = project.basePath ?: return
-        val impact = scanImpactOf(event, basePath)
+        val extraRoots = MigrationScanner.extraMigrationRoots(
+            basePath,
+            VisualizerSettings.getInstance(project).configuredMigrationDirectories()
+        )
+        val impact = scanImpactOf(event, basePath, extraRoots)
         if (impact.migrations) migrationsDirty = true
         if (impact.baseline) baselineDirty = true
     }
@@ -138,7 +143,7 @@ class ProjectSchemaSnapshotService(
          * at both ends: a migration renamed to `notes.txt`, or moved out of the project,
          * has to leave the cache just as one arriving has to enter it.
          */
-        internal fun scanImpactOf(event: VFileEvent, basePath: String): ScanImpact {
+        internal fun scanImpactOf(event: VFileEvent, basePath: String, extraRoots: List<String> = emptyList()): ScanImpact {
             val isDirectory = (event as? VFileCreateEvent)?.isDirectory ?: (event.file?.isDirectory == true)
             val paths = when {
                 event is VFileMoveEvent -> listOf(event.oldPath, event.newPath)
@@ -148,7 +153,7 @@ class ProjectSchemaSnapshotService(
                 else -> listOf(event.path)
             }
             return paths.fold(ScanImpact()) { impact, path ->
-                impact + MigrationScanner.scanImpactOf(basePath, path, isDirectory)
+                impact + MigrationScanner.scanImpactOf(basePath, path, isDirectory, extraRoots)
             }
         }
     }

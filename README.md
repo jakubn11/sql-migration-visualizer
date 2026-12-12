@@ -87,7 +87,7 @@ Versions compare part by part, as in Flyway (`1.2` < `1.10` < `2`), and `1.0` is
 
 ## Usage
 
-Open the **SQL Migrations** panel at the bottom of the IDE. The plugin scans your project on open and after every file save.
+Open the **SQL Migrations** panel at the bottom of the IDE. The plugin scans your project on open and after every file save. Migrations in a folder the scan skips (under `build/`, a dot-folder, or outside the project) can be added under **Settings → Tools → SQL Migration Visualizer → Additional migration directories**. Deleting, renumbering, editing or creating a migration from the panel can be undone with **Edit → Undo** (⌘Z).
 
 **Export:** the toolbar's **Export** button offers **Schema as JSON** (every parsed version, as `schema-versions.json`) and **Schema as SQL** (the latest version's `CREATE TABLE` statements, as `schema-v<version>.sql`). The ER Diagram tab has its own **Export PNG**, which writes the rendered diagram to `er-diagram.png`. All three prompt with a native **Save As** dialog.
 

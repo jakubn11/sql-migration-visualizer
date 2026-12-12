@@ -155,4 +155,30 @@ class MigrationScannerPatternTest {
         assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/work/app-other/1.sql", isDirectory = false))
         assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/elsewhere/db", isDirectory = true))
     }
+
+    @Test
+    fun `additional migration directories are scanned only where the project walk does not reach`() {
+        val base = "/work/app"
+        val roots = MigrationScanner.extraMigrationRoots(
+            base,
+            listOf("db/migrations", ".db/migrations", "build/generated/migrations", "/shared/migrations", "  ", "../common/sql", ".db/migrations/")
+        )
+        assertEquals(
+            listOf("/work/app/.db/migrations", "/work/app/build/generated/migrations", "/shared/migrations", "/work/common/sql"),
+            roots
+        )
+    }
+
+    @Test
+    fun `changes in an additional migration directory make the migration scan stale`() {
+        val base = "/work/app"
+        val extra = listOf("/work/app/.db/migrations", "/shared/migrations")
+
+        assertEquals(ScanImpact(migrations = true), MigrationScanner.scanImpactOf(base, "/shared/migrations/V3__x.sql", false, extra))
+        assertEquals(ScanImpact(migrations = true), MigrationScanner.scanImpactOf(base, "/work/app/.db/migrations/4.sqm", false, extra))
+        assertEquals(ScanImpact(migrations = true), MigrationScanner.scanImpactOf(base, "/work/app/.db", true, extra))
+        assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/shared/migrations/notes.txt", false, extra))
+        // Without the setting, a path outside the project is ignored, as before.
+        assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/shared/migrations/V3__x.sql", false))
+    }
 }

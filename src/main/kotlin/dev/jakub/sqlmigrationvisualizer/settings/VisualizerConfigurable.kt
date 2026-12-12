@@ -1,6 +1,7 @@
 package dev.jakub.sqlmigrationvisualizer.settings
 
 import dev.jakub.sqlmigrationvisualizer.MigrationVisualizerToolWindowFactory
+import dev.jakub.sqlmigrationvisualizer.services.ProjectSchemaSnapshotService
 import dev.jakub.sqlmigrationvisualizer.generator.SqlDialect
 import dev.jakub.sqlmigrationvisualizer.watcher.SchemaChangePromptService
 import com.intellij.openapi.options.Configurable
@@ -116,7 +117,7 @@ class VisualizerConfigurable(private val project: Project) : Configurable {
                 row("Additional migration directories:") {
                     textField()
                         .bindText(settings.state::additionalMigrationDirectories)
-                        .comment("Optional hints for uncommon projects. Separate multiple entries with commas or new lines.")
+                        .comment("Folders to read migrations from as well, for one the project scan skips (under build/ or a dot-folder) or one outside the project, where files are shown but not edited from the panel. Relative paths start at the project root. Separate entries with commas or new lines.")
                 }
                 row("Migration file naming pattern:") {
                     textField()
@@ -163,7 +164,13 @@ class VisualizerConfigurable(private val project: Project) : Configurable {
     }
 
     override fun apply() {
+        val directoriesBefore = settings.configuredMigrationDirectories()
         panel.apply()
+        if (settings.configuredMigrationDirectories() != directoriesBefore) {
+            // The scan cache only follows file events, so a changed folder list needs a rescan.
+            project.getService(ProjectSchemaSnapshotService::class.java).invalidate()
+            MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
+        }
         settings.updateDefaultTab((defaultTabCombo.selectedItem as? DefaultTabOption)?.id ?: "timeline")
         settings.updatePreferredSqlDialect((dialectCombo.selectedItem as? SqlDialect)?.id ?: SqlDialect.GENERIC.id)
         MigrationVisualizerToolWindowFactory.getPanel(project)?.onSettingsChanged()

@@ -69,7 +69,7 @@ Moved here word for word from AGENTS.md (2026-11-28).
 
 Moved here word for word from AGENTS.md (2026-11-28).
 
-`VisualizerSettings.State` (stored in `SqlMigrationVisualizer.xml`); access via `VisualizerSettings.getInstance(project)`:
+`VisualizerSettings.State` (stored in `SqlMigrationVisualizer.xml`); access via `VisualizerSettings.getInstance(project)`. Three fields are per person and live in `VisualizerWorkspaceState` (the workspace file) instead: `erTablePositions`, `lastDiffFromVersion` and `lastDiffToVersion` are `@Transient` here, and `VisualizerSettings` reads and writes them through the workspace component while still handing them out in `state`. The `legacy…` fields read the values 1.5.13 and earlier wrote to the shared file under the old names, once; `loadState` moves them to the workspace and empties them, so the next save leaves them out. `SchemaChangePromptService`'s state is in the workspace file too, with `SqlDelightSchemaChangePrompt.xml` kept as a deprecated storage so old state is read once:
 
 | Field | Type | Default |
 |-------|------|---------|

@@ -136,7 +136,7 @@ Every settings field, its type and default — in [docs/implementation-notes.md]
 
 ## Threading Rules
 
-- **File writes** must run inside `invokeLater { WriteCommandAction.runWriteCommandAction(project) { … } }` — never call VirtualFile write methods directly from JCEF callbacks.
+- **File writes** must run inside `invokeLater { WriteCommandAction.runWriteCommandAction(project) { … } }` — never call VirtualFile write methods directly from JCEF callbacks. The panel's actions on project files (create, save, delete, renumber) go through `JcefBridge.undoableCommand`, a named command with global undo, and write content through the document (`writeUtf8FileUndoably`), so ⌘Z takes them back. A plain `WriteAction` records nothing to undo.
 - **File reads** use `ReadAction.nonBlocking { … }.finishOnUiThread(ModalityState.any()).expireWith(this)` — `ModalityState.defaultModalityState()` deadlocks when a dialog is open.
 - **`getSnapshotUnderReadAction()`** must be called from within `ApplicationManager.getApplication().runReadAction(ThrowableComputable { … })` or a `ReadAction.nonBlocking` block — not from the EDT directly. Don't use `ReadAction.compute` or Kotlin's `runReadAction`: both are deprecated on 263, and `computeBlocking`, their replacement, doesn't exist on 241.
 - **Opening files** uses `OpenFileDescriptor(project, file).navigate(true)`. Every non-suspend `FileEditorManager.openFile` is deprecated on 263, and the suspend replacement doesn't exist on 241.

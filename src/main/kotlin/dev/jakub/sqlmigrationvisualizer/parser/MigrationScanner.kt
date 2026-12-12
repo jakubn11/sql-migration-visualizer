@@ -4,10 +4,12 @@ import dev.jakub.sqlmigrationvisualizer.model.BaselineSchemaFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileVisitor
+import java.io.File
 
 /** Which of the two scans a changed path makes stale. */
 internal data class ScanImpact(val migrations: Boolean = false, val baseline: Boolean = false) {
@@ -19,7 +21,11 @@ internal data class ScanImpact(val migrations: Boolean = false, val baseline: Bo
  * Scans the project for versioned migration files and baseline schema files.
  * Supports SQLDelight conventions as well as common generic SQL migration layouts.
  */
-class MigrationScanner(private val project: Project) {
+class MigrationScanner(
+    private val project: Project,
+    /** The *Additional migration directories* setting, read at each scan. */
+    private val additionalMigrationDirectories: () -> List<String> = { emptyList() }
+) {
 
     companion object {
         private val migrationPatterns = listOf(
@@ -58,7 +64,49 @@ class MigrationScanner(private val project: Project) {
          * files get no events of their own — so it counts for both scans, unless it
          * lies somewhere the scans never look.
          */
-        internal fun scanImpactOf(basePath: String, path: String, isDirectory: Boolean): ScanImpact {
+        internal fun scanImpactOf(
+            basePath: String,
+            path: String,
+            isDirectory: Boolean,
+            extraRoots: List<String> = emptyList()
+        ): ScanImpact = projectScanImpactOf(basePath, path, isDirectory) + extraRootImpactOf(path, isDirectory, extraRoots)
+
+        /**
+         * The *Additional migration directories* the project walk would miss: outside
+         * the project, or under a directory it skips (`build/`, `node_modules/`, a
+         * dot-folder). A relative entry is from the project root. A folder the walk
+         * already reaches is left out, so its migrations aren't read twice.
+         */
+        internal fun extraMigrationRoots(basePath: String?, configured: List<String>): List<String> =
+            configured.asSequence()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .map { entry ->
+                    val file = File(entry)
+                    val resolved = if (file.isAbsolute || basePath.isNullOrBlank()) file else File(basePath, entry)
+                    FileUtil.toSystemIndependentName(resolved.normalize().path).trimEnd('/')
+                }
+                .filter { it.isNotEmpty() && !reachedByProjectWalk(basePath, it) }
+                .distinct()
+                .toList()
+
+        private fun reachedByProjectWalk(basePath: String?, path: String): Boolean {
+            if (basePath.isNullOrBlank()) return false
+            if (path != basePath && !path.startsWith("$basePath/")) return false
+            return path.removePrefix(basePath).split('/').filter { it.isNotEmpty() }.none(::isSkippedDirectoryName)
+        }
+
+        /** Changes in, or above, an extra root: only migrations are read from there. */
+        private fun extraRootImpactOf(path: String, isDirectory: Boolean, extraRoots: List<String>): ScanImpact {
+            val inside = extraRoots.any { path == it || path.startsWith("$it/") }
+            val above = isDirectory && extraRoots.any { it.startsWith("$path/") }
+            if (!inside && !above) return ScanImpact()
+            if (isDirectory) return ScanImpact(migrations = true)
+            val fileName = path.substringAfterLast('/')
+            return ScanImpact(migrations = isMigrationFileName(fileName) || fileName.endsWith(".sql"))
+        }
+
+        private fun projectScanImpactOf(basePath: String, path: String, isDirectory: Boolean): ScanImpact {
             if (path != basePath && !path.startsWith("$basePath/")) return ScanImpact()
             val segments = path.removePrefix(basePath).split('/').filter { it.isNotEmpty() }
             if (isDirectory) {
@@ -243,12 +291,24 @@ class MigrationScanner(private val project: Project) {
      * Returns them sorted by version number.
      */
     fun scanMigrations(): List<MigrationFile> {
-        val baseDir = projectBaseDir() ?: return emptyList()
         val migrationFiles = mutableListOf<MigrationFile>()
+        projectBaseDir()?.let { collectMigrations(it, migrationFiles) }
+        for (path in extraMigrationRoots(project.basePath, additionalMigrationDirectories())) {
+            val dir = LocalFileSystem.getInstance().findFileByPath(path)?.takeIf { it.isDirectory } ?: continue
+            collectMigrations(dir, migrationFiles)
+        }
+        return migrationFiles.distinctBy { it.filePath }.sortedBy { it.version }
+    }
 
-        VfsUtilCore.visitChildrenRecursively(baseDir, object : VirtualFileVisitor<Unit>() {
+    /**
+     * Every migration under [root]. The root itself is always entered, which is what
+     * lets an additional directory sit under `build/` or a dot-folder; below it the
+     * usual directories are skipped.
+     */
+    private fun collectMigrations(root: VirtualFile, migrationFiles: MutableList<MigrationFile>) {
+        VfsUtilCore.visitChildrenRecursively(root, object : VirtualFileVisitor<Unit>() {
             override fun visitFile(file: VirtualFile): Boolean {
-                if (file.isDirectory) return !isSkippedDirectoryName(file.name)
+                if (file.isDirectory) return file == root || !isSkippedDirectoryName(file.name)
 
                 val version = parseMigrationVersion(file.name)
                 if (version != null) {
@@ -267,8 +327,6 @@ class MigrationScanner(private val project: Project) {
                 return true
             }
         })
-
-        return migrationFiles.sortedBy { it.version }
     }
 
     /**
