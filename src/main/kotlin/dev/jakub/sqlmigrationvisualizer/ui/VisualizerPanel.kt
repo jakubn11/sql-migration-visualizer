@@ -3,7 +3,6 @@ package dev.jakub.sqlmigrationvisualizer.ui
 import dev.jakub.sqlmigrationvisualizer.model.PendingMigrationSuggestion
 import dev.jakub.sqlmigrationvisualizer.model.SchemaVersion
 import dev.jakub.sqlmigrationvisualizer.model.ValidationResult
-import dev.jakub.sqlmigrationvisualizer.parser.MigrationScanner
 import dev.jakub.sqlmigrationvisualizer.parser.SqlParser
 import dev.jakub.sqlmigrationvisualizer.services.ProjectSchemaSnapshotService
 import dev.jakub.sqlmigrationvisualizer.services.VisualizerPanelManager
@@ -145,16 +144,9 @@ class VisualizerPanel(
 
     private fun trackSchemaFileChange(event: VFileEvent) {
         val basePath = project.basePath ?: return
-        if (!event.path.startsWith(basePath)) return
-        val fileName = event.path.substringAfterLast('/')
-        when {
-            MigrationScanner.isMigrationFileName(fileName) -> pendingSqmRefresh = true
-            MigrationScanner.isSchemaFileName(fileName) -> pendingSqRefresh = true
-            event.path.endsWith(".sql") || event.path.endsWith(".ddl") -> {
-                pendingSqmRefresh = true
-                pendingSqRefresh = true
-            }
-        }
+        val impact = ProjectSchemaSnapshotService.scanImpactOf(event, basePath)
+        if (impact.migrations) pendingSqmRefresh = true
+        if (impact.baseline) pendingSqRefresh = true
     }
 
     private fun processAutoRefresh() {

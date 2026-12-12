@@ -122,4 +122,37 @@ class MigrationScannerPatternTest {
 
         assertEquals(listOf("users"), timeline.last().tables.keys.toList())
     }
+
+    @Test
+    fun `a changed file makes the scan that reads it stale`() {
+        val base = "/work/app"
+
+        assertEquals(ScanImpact(migrations = true), MigrationScanner.scanImpactOf(base, "$base/db/V2__add_posts.sql", isDirectory = false))
+        assertEquals(ScanImpact(baseline = true), MigrationScanner.scanImpactOf(base, "$base/src/main/sqldelight/Users.sq", isDirectory = false))
+        assertEquals(
+            ScanImpact(migrations = true, baseline = true),
+            MigrationScanner.scanImpactOf(base, "$base/db/R__refresh_views.sql", isDirectory = false)
+        )
+        assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "$base/README.md", isDirectory = false))
+    }
+
+    @Test
+    fun `a renamed moved or deleted directory makes both scans stale`() {
+        val base = "/work/app"
+
+        assertEquals(ScanImpact(migrations = true, baseline = true), MigrationScanner.scanImpactOf(base, "$base/db/migrations", isDirectory = true))
+        assertEquals(ScanImpact(migrations = true, baseline = true), MigrationScanner.scanImpactOf(base, "$base/src", isDirectory = true))
+    }
+
+    @Test
+    fun `directories the scans never enter and paths outside the project change nothing`() {
+        val base = "/work/app"
+
+        for (path in listOf("$base/build/tmp/kotlin", "$base/.git/objects", "$base/web/node_modules/pkg", "$base/.gradle")) {
+            assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, path, isDirectory = true), path)
+        }
+        assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/work/app-other/db", isDirectory = true))
+        assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/work/app-other/1.sql", isDirectory = false))
+        assertEquals(ScanImpact(), MigrationScanner.scanImpactOf(base, "/elsewhere/db", isDirectory = true))
+    }
 }

@@ -97,7 +97,10 @@ class JcefBridge(
         }
 
         // Handle refresh requests from JavaScript
+        // The toolbar's Refresh is the user saying the panel is out of date: read the
+        // files again instead of trusting the cached scan.
         requestRefreshQuery.addHandler { _ ->
+            snapshotService.invalidate()
             onRefreshRequested?.invoke()
             JBCefJSQuery.Response("ok")
         }

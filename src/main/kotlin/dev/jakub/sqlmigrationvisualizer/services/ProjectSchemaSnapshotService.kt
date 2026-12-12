@@ -3,6 +3,7 @@ package dev.jakub.sqlmigrationvisualizer.services
 import dev.jakub.sqlmigrationvisualizer.model.BaselineSchemaFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
 import dev.jakub.sqlmigrationvisualizer.parser.MigrationScanner
+import dev.jakub.sqlmigrationvisualizer.parser.ScanImpact
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
@@ -10,7 +11,10 @@ import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ThrowableComputable
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
+import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
+import com.intellij.openapi.vfs.newvfs.events.VFilePropertyChangeEvent
 
 data class ProjectSchemaSnapshot(
     val migrations: List<MigrationFile> = emptyList(),
@@ -120,19 +124,30 @@ class ProjectSchemaSnapshotService(
 
     private fun invalidateForEvent(event: VFileEvent) {
         val basePath = project.basePath ?: return
-        val path = event.path
-        if (!path.startsWith(basePath)) return
-        val fileName = path.substringAfterLast('/')
-
-        when {
-            MigrationScanner.isMigrationFileName(fileName) -> migrationsDirty = true
-            MigrationScanner.isSchemaFileName(fileName) -> baselineDirty = true
-            path.endsWith(".sql") || path.endsWith(".ddl") -> {
-                migrationsDirty = true
-                baselineDirty = true
-            }
-        }
+        val impact = scanImpactOf(event, basePath)
+        if (impact.migrations) migrationsDirty = true
+        if (impact.baseline) baselineDirty = true
     }
 
     override fun dispose() = Unit
+
+    companion object {
+        /**
+         * What [event] makes stale in a project at [basePath]. A move or a rename counts
+         * at both ends: a migration renamed to `notes.txt`, or moved out of the project,
+         * has to leave the cache just as one arriving has to enter it.
+         */
+        internal fun scanImpactOf(event: VFileEvent, basePath: String): ScanImpact {
+            val isDirectory = (event as? VFileCreateEvent)?.isDirectory ?: (event.file?.isDirectory == true)
+            val paths = when {
+                event is VFileMoveEvent -> listOf(event.oldPath, event.newPath)
+                event is VFilePropertyChangeEvent && event.isRename -> listOf(event.oldPath, event.newPath)
+                event is VFilePropertyChangeEvent && isDirectory -> emptyList()
+                else -> listOf(event.path)
+            }
+            return paths.fold(ScanImpact()) { impact, path ->
+                impact + MigrationScanner.scanImpactOf(basePath, path, isDirectory)
+            }
+        }
+    }
 }

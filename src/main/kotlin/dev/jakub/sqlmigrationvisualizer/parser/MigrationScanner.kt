@@ -9,6 +9,12 @@ import com.intellij.openapi.vfs.VfsUtilCore
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileVisitor
 
+/** Which of the two scans a changed path makes stale. */
+internal data class ScanImpact(val migrations: Boolean = false, val baseline: Boolean = false) {
+    operator fun plus(other: ScanImpact): ScanImpact =
+        ScanImpact(migrations || other.migrations, baseline || other.baseline)
+}
+
 /**
  * Scans the project for versioned migration files and baseline schema files.
  * Supports SQLDelight conventions as well as common generic SQL migration layouts.
@@ -40,6 +46,32 @@ class MigrationScanner(private val project: Project) {
             val extension = fileName.substringAfterLast('.', "").lowercase()
             return extension in schemaExtensions && !isMigrationFileName(fileName) &&
                 !otherFlywayFilePattern.matches(fileName)
+        }
+
+        // Build output, dependencies, and hidden directories such as .git, .gradle and .idea.
+        internal fun isSkippedDirectoryName(name: String): Boolean =
+            name == "build" || name == "node_modules" || name.startsWith(".")
+
+        /**
+         * What a created, changed, moved, renamed or deleted [path] makes stale. A file
+         * counts by its name. A directory takes every file below it along, and those
+         * files get no events of their own — so it counts for both scans, unless it
+         * lies somewhere the scans never look.
+         */
+        internal fun scanImpactOf(basePath: String, path: String, isDirectory: Boolean): ScanImpact {
+            if (path != basePath && !path.startsWith("$basePath/")) return ScanImpact()
+            val segments = path.removePrefix(basePath).split('/').filter { it.isNotEmpty() }
+            if (isDirectory) {
+                val scanned = segments.none(::isSkippedDirectoryName)
+                return ScanImpact(migrations = scanned, baseline = scanned)
+            }
+            val fileName = segments.lastOrNull() ?: return ScanImpact()
+            return when {
+                isMigrationFileName(fileName) -> ScanImpact(migrations = true)
+                isSchemaFileName(fileName) -> ScanImpact(baseline = true)
+                fileName.endsWith(".sql") || fileName.endsWith(".ddl") -> ScanImpact(migrations = true, baseline = true)
+                else -> ScanImpact()
+            }
         }
 
         internal fun detectPreferredMigrationExtension(existingMigrationPaths: List<String>): String =
@@ -216,12 +248,7 @@ class MigrationScanner(private val project: Project) {
 
         VfsUtilCore.visitChildrenRecursively(baseDir, object : VirtualFileVisitor<Unit>() {
             override fun visitFile(file: VirtualFile): Boolean {
-                // Skip build directories, hidden directories, and VCS
-                if (file.isDirectory) {
-                    val name = file.name
-                    return name != "build" && name != ".gradle" && name != ".idea" &&
-                            name != "node_modules" && !name.startsWith(".")
-                }
+                if (file.isDirectory) return !isSkippedDirectoryName(file.name)
 
                 val version = parseMigrationVersion(file.name)
                 if (version != null) {
@@ -258,11 +285,7 @@ class MigrationScanner(private val project: Project) {
 
         VfsUtilCore.visitChildrenRecursively(baseDir, object : VirtualFileVisitor<Unit>() {
             override fun visitFile(file: VirtualFile): Boolean {
-                if (file.isDirectory) {
-                    val name = file.name
-                    return name != "build" && name != ".gradle" && name != ".idea" &&
-                            name != "node_modules" && !name.startsWith(".")
-                }
+                if (file.isDirectory) return !isSkippedDirectoryName(file.name)
 
                 if (isSchemaFileName(file.name)) {
                     val content = decodeFileContent(file.contentsToByteArray())

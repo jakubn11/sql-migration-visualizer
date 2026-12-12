@@ -1,6 +1,7 @@
 package dev.jakub.sqlmigrationvisualizer.actions
 
 import dev.jakub.sqlmigrationvisualizer.MigrationVisualizerToolWindowFactory
+import dev.jakub.sqlmigrationvisualizer.services.ProjectSchemaSnapshotService
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 
@@ -10,6 +11,7 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 class RefreshMigrationsAction : AnAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
+        project.getService(ProjectSchemaSnapshotService::class.java).invalidate()
         MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
     }
 
