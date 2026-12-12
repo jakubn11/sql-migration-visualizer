@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.3] - 2026-12-12
+
 ### Fixed
 - **Changes in an Additional migration directory outside the project update the timeline.** A migration added or edited there reached the plugin's cache, but the panel's own auto-refresh only looked inside the project, so the timeline kept showing the old state until something else refreshed it.
 - **An Additional migration directory typed in a different letter case is watched.** On a file system that ignores case, such as macOS's default, `~/shared/db` reads the same folder as `~/Shared/DB`, but changes in it were compared with the path as typed and never noticed.
