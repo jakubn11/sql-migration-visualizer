@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.10] - 2026-12-12
+
 ### Security
 
 - A migration file's name is escaped before it is drawn in the timeline. It was written into the page as markup, so a project containing a file named like `1_<img src=x onerror=…>.sql` ran that script inside the tool window as soon as the timeline was shown, with access to the plugin's own actions (saving and deleting migration files). The table name in the "Selected table is not in this version" message is escaped the same way, and version labels in the timeline, table history, validation and search results now go through the same escaping as every other value
