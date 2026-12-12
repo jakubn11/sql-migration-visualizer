@@ -4,6 +4,7 @@ import dev.jakub.sqlmigrationvisualizer.model.BaselineSchemaFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtilCore
@@ -106,14 +107,31 @@ class MigrationScanner(
 
         private fun reachedByProjectWalk(basePath: String?, path: String): Boolean {
             if (basePath.isNullOrBlank()) return false
-            if (path != basePath && !path.startsWith("$basePath/")) return false
-            return path.removePrefix(basePath).split('/').filter { it.isNotEmpty() }.none(::isSkippedDirectoryName)
+            if (!isAtOrUnder(path, basePath)) return false
+            return path.substring(basePath.length).split('/').filter { it.isNotEmpty() }.none(::isSkippedDirectoryName)
+        }
+
+        /**
+         * Whether [path] is [root] or below it. An *Additional migration directory* is compared as
+         * it was typed, and the file system's paths carry the case on disk: on a file system that
+         * ignores case (macOS's default) `~/shared/db` is `~/Shared/DB`, and until 1.6.3 changes in
+         * it were never noticed.
+         */
+        internal fun isAtOrUnder(
+            path: String,
+            root: String,
+            caseSensitive: Boolean = SystemInfo.isFileSystemCaseSensitive
+        ): Boolean {
+            val base = root.trimEnd('/')
+            val ignoreCase = !caseSensitive
+            return path.equals(base, ignoreCase) ||
+                (path.length > base.length && path.startsWith(base, ignoreCase) && path[base.length] == '/')
         }
 
         /** Changes in, or above, an extra root: only migrations are read from there. */
         private fun extraRootImpactOf(path: String, isDirectory: Boolean, extraRoots: List<String>): ScanImpact {
-            val inside = extraRoots.any { path == it || path.startsWith("$it/") }
-            val above = isDirectory && extraRoots.any { it.startsWith("$path/") }
+            val inside = extraRoots.any { isAtOrUnder(path, it) }
+            val above = isDirectory && extraRoots.any { it.length > path.length && isAtOrUnder(it, path) }
             if (!inside && !above) return ScanImpact()
             if (isDirectory) return ScanImpact(migrations = true)
             val fileName = path.substringAfterLast('/')
@@ -121,8 +139,8 @@ class MigrationScanner(
         }
 
         private fun projectScanImpactOf(basePath: String, path: String, isDirectory: Boolean): ScanImpact {
-            if (path != basePath && !path.startsWith("$basePath/")) return ScanImpact()
-            val segments = path.removePrefix(basePath).split('/').filter { it.isNotEmpty() }
+            if (!isAtOrUnder(path, basePath)) return ScanImpact()
+            val segments = path.substring(basePath.length).split('/').filter { it.isNotEmpty() }
             if (isDirectory) {
                 val scanned = segments.none(::isSkippedDirectoryName)
                 return ScanImpact(migrations = scanned, baseline = scanned)

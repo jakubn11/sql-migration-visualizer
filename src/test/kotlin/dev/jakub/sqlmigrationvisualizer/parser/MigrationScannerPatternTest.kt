@@ -202,4 +202,22 @@ class MigrationScannerPatternTest {
             top.deleteRecursively()
         }
     }
+
+    @Test
+    fun `an additional directory typed in another letter case still notices changes where case is ignored`() {
+        assertTrue(MigrationScanner.isAtOrUnder("/Users/me/Shared/DB/V3__x.sql", "/Users/me/shared/db", caseSensitive = false))
+        assertFalse(MigrationScanner.isAtOrUnder("/Users/me/Shared/DB/V3__x.sql", "/Users/me/shared/db", caseSensitive = true))
+        assertTrue(MigrationScanner.isAtOrUnder("/Users/me/shared/db", "/Users/me/shared/db/", caseSensitive = true))
+        // A sibling that merely starts with the same letters is not inside.
+        assertFalse(MigrationScanner.isAtOrUnder("/Users/me/shared/db-old/V1.sql", "/Users/me/shared/db", caseSensitive = false))
+    }
+
+    @Test
+    fun `a change in an additional directory reaches the scan whatever case it was typed in, on this machine`() {
+        if (com.intellij.openapi.util.SystemInfo.isFileSystemCaseSensitive) return
+        assertEquals(
+            ScanImpact(migrations = true),
+            MigrationScanner.scanImpactOf("/work/app", "/Users/me/Shared/DB/V3__x.sql", isDirectory = false, listOf("/Users/me/shared/db"))
+        )
+    }
 }
