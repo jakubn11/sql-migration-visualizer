@@ -14,9 +14,12 @@ import dev.jakub.sqlmigrationvisualizer.util.MigrationDirectoryDetector
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.fileChooser.FileChooser
+import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.io.FileUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
@@ -234,36 +237,18 @@ class JcefBridge(
         // Handle browse directory requests
         browseDirectoryQuery.addHandler { currentDir ->
             ApplicationManager.getApplication().invokeLater {
-                val frame = java.awt.Frame.getFrames().firstOrNull()
-                val previous = System.getProperty("apple.awt.fileDialogForDirectories")
-                try {
-                    System.setProperty("apple.awt.fileDialogForDirectories", "true")
-                    val dialog = java.awt.FileDialog(frame, "Select Migration Directory", java.awt.FileDialog.LOAD)
-                    if (currentDir.isNotEmpty()) {
-                        dialog.directory = currentDir
-                    } else {
-                        dialog.directory = project.basePath
-                    }
-                    dialog.isVisible = true
-                    val directory = dialog.directory
-                    val file = dialog.file
-                    if (directory != null) {
-                        val selectedDir = if (file != null) {
-                            File(directory, file).absolutePath
-                        } else {
-                            File(directory).absolutePath
-                        }
-                        executeJavaScript(
-                            "window.__onDirectorySelected && window.__onDirectorySelected(${selectedDir.asJsStringLiteral()});",
-                            "bridge://dir"
-                        )
-                    }
-                } finally {
-                    if (previous == null) {
-                        System.clearProperty("apple.awt.fileDialogForDirectories")
-                    } else {
-                        System.setProperty("apple.awt.fileDialogForDirectories", previous)
-                    }
+                if (project.isDisposed) return@invokeLater
+                val descriptor = FileChooserDescriptorFactory.createSingleFolderDescriptor()
+                    .withTitle("Select Migration Directory")
+                val startPath = currentDir.trim().ifEmpty { project.basePath.orEmpty() }
+                val startDirectory = LocalFileSystem.getInstance()
+                    .findFileByPath(FileUtil.toSystemIndependentName(startPath))
+                val selected = FileChooser.chooseFile(descriptor, project, startDirectory)
+                if (selected != null && selected.isDirectory) {
+                    executeJavaScript(
+                        "window.__onDirectorySelected && window.__onDirectorySelected(${File(selected.path).absolutePath.asJsStringLiteral()});",
+                        "bridge://dir"
+                    )
                 }
             }
             JBCefJSQuery.Response("ok")

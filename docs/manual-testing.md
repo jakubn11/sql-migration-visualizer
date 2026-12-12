@@ -27,7 +27,7 @@
 
 ## Create Migration
 
-10. Click **Create Migration**. The version is the next free one; **+** and **−** step it, and the field accepts only digits and dots. Click **Directory** to choose a folder. Type SQL: it is highlighted as you type, and the editor grows with the text. Autocomplete suggests keywords, tables and columns: ↑/↓ move, Tab or Enter accepts, Escape closes the suggestions without closing the dialog.
+10. Click **Create Migration**. The version is the next free one; **+** and **−** step it, and the field accepts only digits and dots. Click **Directory**: the IDE's own folder chooser opens at the current directory and only lets you pick a folder (check this on Windows or Linux too, where the old dialog picked a file); the chosen folder appears in the field, and cancelling leaves it as it was. Type SQL: it is highlighted as you type, and the editor grows with the text. Autocomplete suggests keywords, tables and columns: ↑/↓ move, Tab or Enter accepts, Escape closes the suggestions without closing the dialog.
 11. Press ⌘Enter (Ctrl+Enter): the file is created, a toast names it, and it opens in the editor (unless **Open newly created migration files in the editor** is off). Open the dialog again, type a statement and press Escape: a confirmation asks before throwing the SQL away. With an empty editor, Escape closes it at once.
 12. Edit a migration (step 3), change its SQL and save with ⌘Enter: a toast says it was saved and the timeline updates.
 
