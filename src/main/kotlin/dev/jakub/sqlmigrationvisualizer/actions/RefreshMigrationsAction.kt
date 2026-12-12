@@ -11,8 +11,9 @@ import com.intellij.openapi.actionSystem.AnActionEvent
 class RefreshMigrationsAction : AnAction() {
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        project.getService(ProjectSchemaSnapshotService::class.java).invalidate()
-        MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
+        project.getService(ProjectSchemaSnapshotService::class.java).refreshExtraRootsFromDisk {
+            MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
+        }
     }
 
     override fun update(e: AnActionEvent) {

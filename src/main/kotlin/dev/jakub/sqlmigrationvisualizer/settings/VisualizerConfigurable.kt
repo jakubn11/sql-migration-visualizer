@@ -167,9 +167,13 @@ class VisualizerConfigurable(private val project: Project) : Configurable {
         val directoriesBefore = settings.configuredMigrationDirectories()
         panel.apply()
         if (settings.configuredMigrationDirectories() != directoriesBefore) {
-            // The scan cache only follows file events, so a changed folder list needs a rescan.
-            project.getService(ProjectSchemaSnapshotService::class.java).invalidate()
-            MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
+            // The scan cache only follows file events, so a changed folder list needs a rescan,
+            // and a folder outside the project needs a watch root to get any events at all.
+            val snapshotService = project.getService(ProjectSchemaSnapshotService::class.java)
+            snapshotService.updateWatchedRoots()
+            snapshotService.refreshExtraRootsFromDisk {
+                MigrationVisualizerToolWindowFactory.getPanel(project)?.refreshData()
+            }
         }
         settings.updateDefaultTab((defaultTabCombo.selectedItem as? DefaultTabOption)?.id ?: "timeline")
         settings.updatePreferredSqlDialect((dialectCombo.selectedItem as? SqlDialect)?.id ?: SqlDialect.GENERIC.id)

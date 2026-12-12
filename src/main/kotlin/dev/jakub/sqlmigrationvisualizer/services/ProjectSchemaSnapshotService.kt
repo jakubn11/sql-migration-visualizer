@@ -7,12 +7,16 @@ import dev.jakub.sqlmigrationvisualizer.parser.ScanImpact
 import dev.jakub.sqlmigrationvisualizer.settings.VisualizerSettings
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ThrowableComputable
+import com.intellij.openapi.vfs.LocalFileSystem
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
+import com.intellij.openapi.vfs.newvfs.RefreshQueue
 import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.openapi.vfs.newvfs.events.VFileMoveEvent
@@ -47,6 +51,10 @@ class ProjectSchemaSnapshotService(
     @Volatile
     private var cachedBaselineFiles: List<BaselineSchemaFile> = emptyList()
 
+    private val watchLock = Any()
+    private var watchRequests: Set<LocalFileSystem.WatchRequest> = emptySet()
+    private var disposed = false
+
     init {
         project.messageBus.connect(this).subscribe(
             VirtualFileManager.VFS_CHANGES,
@@ -58,7 +66,72 @@ class ProjectSchemaSnapshotService(
                 }
             }
         )
+        updateWatchedRoots()
+        // Catches what changed there while nothing watched it, e.g. with the IDE closed.
+        refreshExtraRootsFromDisk {}
     }
+
+    /**
+     * Watches the *Additional migration directories* outside the project, which the IDE's
+     * file watcher doesn't cover: without this, a change there (a `git pull` in that folder)
+     * never reached the VFS. Call again when the setting changes.
+     */
+    fun updateWatchedRoots() {
+        val roots = extraRootsOutsideProject()
+        synchronized(watchLock) {
+            if (disposed) return
+            val fileSystem = LocalFileSystem.getInstance()
+            watchRequests = if (watchRequests.isEmpty()) {
+                fileSystem.addRootsToWatch(roots, true)
+            } else {
+                fileSystem.replaceWatchedRoots(watchRequests, roots, emptyList())
+            }
+        }
+    }
+
+    /**
+     * Re-reads the *Additional migration directories* outside the project from disk, then
+     * invalidates the cache and runs [onFinished] on the EDT. Refresh goes through here: the
+     * scan reads the VFS, which only knows of a change there once it has been refreshed. The
+     * project itself is left to the IDE's own watcher. A VFS refresh mustn't run inside a read
+     * action, so the directories are looked up and refreshed from a pooled thread, asynchronously.
+     */
+    fun refreshExtraRootsFromDisk(onFinished: () -> Unit) {
+        val roots = extraRootsOutsideProject()
+        if (roots.isEmpty()) {
+            invalidate()
+            onFinished()
+            return
+        }
+        val application = ApplicationManager.getApplication()
+        val finish = Runnable {
+            application.invokeLater({
+                if (project.isDisposed) return@invokeLater
+                invalidate()
+                onFinished()
+            }, ModalityState.any())
+        }
+        application.executeOnPooledThread {
+            if (project.isDisposed) return@executeOnPooledThread
+            val fileSystem = LocalFileSystem.getInstance()
+            val directories = roots.mapNotNull { fileSystem.refreshAndFindFileByPath(it) }
+                .filter { it.isDirectory }
+                .toTypedArray()
+            if (directories.isEmpty()) {
+                finish.run()
+                return@executeOnPooledThread
+            }
+            // Unwatched files are never marked dirty, and a refresh only re-reads dirty ones.
+            VfsUtil.markDirty(true, true, *directories)
+            RefreshQueue.getInstance().refresh(true, true, finish, *directories)
+        }
+    }
+
+    private fun extraRootsOutsideProject(): List<String> =
+        MigrationScanner.extraRootsOutsideProject(
+            project.basePath,
+            VisualizerSettings.getInstance(project).configuredMigrationDirectories()
+        )
 
     fun invalidate() {
         synchronized(lock) {
@@ -145,7 +218,13 @@ class ProjectSchemaSnapshotService(
         return scanImpactOf(event, basePath, extraRoots)
     }
 
-    override fun dispose() = Unit
+    override fun dispose() {
+        synchronized(watchLock) {
+            disposed = true
+            LocalFileSystem.getInstance().removeWatchedRoots(watchRequests)
+            watchRequests = emptySet()
+        }
+    }
 
     companion object {
         /**

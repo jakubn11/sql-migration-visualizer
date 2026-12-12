@@ -222,6 +222,44 @@ class MigrationScannerPatternTest {
     }
 
     @Test
+    fun `only additional directories outside the project need watch roots of their own`() {
+        val top = kotlin.io.path.createTempDirectory("smv-watch").toFile()
+        try {
+            val project = java.io.File(top, "app").apply { mkdirs() }
+            val shared = java.io.File(top, "shared-migrations").apply { mkdirs() }
+            val roots = MigrationScanner.extraRootsOutsideProject(
+                project.path,
+                listOf("build/generated/db", ".db", shared.path, "../shared-migrations", "${shared.path}/", "../app/.db", "  ")
+            )
+            assertEquals(listOf(shared.path), roots)
+        } finally {
+            top.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `a symlink to an additional directory is watched once, by the path the scan reads`() {
+        val top = kotlin.io.path.createTempDirectory("smv-watch-link").toFile()
+        try {
+            val project = java.io.File(top, "app").apply { mkdirs() }
+            val shared = java.io.File(top, "shared-migrations").apply { mkdirs() }
+            val link = java.io.File(top, "linked-migrations")
+            runCatching { java.nio.file.Files.createSymbolicLink(link.toPath(), shared.toPath()) }.getOrElse { return }
+            assertEquals(
+                listOf(link.path),
+                MigrationScanner.extraRootsOutsideProject(project.path, listOf(link.path, shared.path))
+            )
+        } finally {
+            top.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `no project means every additional directory is outside it`() {
+        assertEquals(listOf("/shared/db"), MigrationScanner.extraRootsOutsideProject(null, listOf("/shared/db", "/shared/db/")))
+    }
+
+    @Test
     fun `only a migration inside the project is offered for editing`() {
         val top = kotlin.io.path.createTempDirectory("smv-edit").toFile()
         try {

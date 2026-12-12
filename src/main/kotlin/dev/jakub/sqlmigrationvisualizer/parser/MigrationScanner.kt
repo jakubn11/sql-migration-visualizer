@@ -105,6 +105,18 @@ class MigrationScanner(
             }
         }
 
+        /**
+         * The *Additional migration directories* outside the project. The IDE's file watcher
+         * covers only the project, so these need watch roots of their own, and Refresh reads
+         * them from disk. Each path is kept as the scan reads it — the watcher maps its events
+         * back to the path it was given, so they keep matching [scanImpactOf] — and two entries
+         * naming one folder (`..`, a symlink) count once.
+         */
+        internal fun extraRootsOutsideProject(basePath: String?, configured: List<String>): List<String> =
+            extraMigrationRoots(basePath, configured)
+                .filterNot { isWithinProject(basePath, it) }
+                .distinctBy { root -> runCatching { File(root).canonicalPath }.getOrDefault(root) }
+
         private fun reachedByProjectWalk(basePath: String?, path: String): Boolean {
             if (basePath.isNullOrBlank()) return false
             if (!isAtOrUnder(path, basePath)) return false
