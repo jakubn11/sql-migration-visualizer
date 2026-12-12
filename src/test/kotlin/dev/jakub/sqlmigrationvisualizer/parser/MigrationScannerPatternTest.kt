@@ -1,5 +1,6 @@
 package dev.jakub.sqlmigrationvisualizer.parser
 
+import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,5 +95,31 @@ class MigrationScannerPatternTest {
         assertTrue(statements[0].startsWith("CREATE TABLE users"))
         assertTrue(statements[1].startsWith("CREATE FUNCTION demo()"))
         assertTrue(statements[2].startsWith("INSERT INTO users"))
+    }
+
+    @Test
+    fun `a UTF-8 byte order mark is stripped when a file is read`() {
+        val sql = "CREATE TABLE users (id INTEGER PRIMARY KEY);\nALTER TABLE users ADD COLUMN name TEXT;"
+        val withBom = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) + sql.toByteArray(Charsets.UTF_8)
+
+        val content = MigrationScanner.decodeFileContent(withBom)
+
+        assertEquals(sql, content)
+        assertTrue(MigrationScanner.parseStatements(content).first().startsWith("CREATE TABLE"))
+        assertEquals(sql, MigrationScanner.decodeFileContent(sql.toByteArray(Charsets.UTF_8)))
+    }
+
+    @Test
+    fun `the first table of a schema file saved with a byte order mark reaches the timeline`() {
+        val bytes = byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()) +
+            "DROP TABLE legacy;\nCREATE TABLE users (id INTEGER PRIMARY KEY);".toByteArray(Charsets.UTF_8)
+        val migration = MigrationFile(
+            version = MigrationVersion.of(1), filePath = "/tmp/1.sql", fileName = "1.sql", rawContent = "",
+            statements = MigrationScanner.parseStatements(MigrationScanner.decodeFileContent(bytes))
+        )
+
+        val timeline = SqlParser().buildSchemaTimeline(listOf("CREATE TABLE legacy (id INTEGER)"), listOf(migration))
+
+        assertEquals(listOf("users"), timeline.last().tables.keys.toList())
     }
 }

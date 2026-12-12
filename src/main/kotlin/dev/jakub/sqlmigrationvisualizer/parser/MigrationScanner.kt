@@ -49,6 +49,11 @@ class MigrationScanner(private val project: Project) {
                 .firstOrNull { it == "sql" || it == "sqm" }
                 ?: "sql"
 
+        // A UTF-8 byte order mark decodes to U+FEFF, which `trim()` keeps: left in, the
+        // file's first statement no longer starts with `CREATE TABLE` or `ALTER TABLE`.
+        internal fun decodeFileContent(bytes: ByteArray): String =
+            String(bytes, Charsets.UTF_8).removePrefix("\uFEFF")
+
         internal fun parseStatements(content: String): List<String> {
             val statements = mutableListOf<String>()
             val current = StringBuilder()
@@ -220,7 +225,7 @@ class MigrationScanner(private val project: Project) {
 
                 val version = parseMigrationVersion(file.name)
                 if (version != null) {
-                    val content = String(file.contentsToByteArray(), Charsets.UTF_8)
+                    val content = decodeFileContent(file.contentsToByteArray())
                     val statements = parseStatements(content)
                     migrationFiles.add(
                         MigrationFile(
@@ -260,7 +265,7 @@ class MigrationScanner(private val project: Project) {
                 }
 
                 if (isSchemaFileName(file.name)) {
-                    val content = String(file.contentsToByteArray(), Charsets.UTF_8)
+                    val content = decodeFileContent(file.contentsToByteArray())
                     val statements = parseStatements(content)
                     val createStatements = statements
                         .filter { it.trim().uppercase().startsWith("CREATE TABLE") }

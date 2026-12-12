@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Columns whose names start with `check`, `unique` or `constraint` are no longer dropped from `CREATE TABLE`. `checksum TEXT`, `check_in DATE`, `unique_id TEXT` and `constraint_type TEXT` were taken for table constraints and left out of the table, so they were missing from the timeline, the diff and the ER diagram. MySQL's index lines inside `CREATE TABLE` — `KEY idx (col)`, `INDEX idx (col)`, `FULLTEXT KEY …` — are no longer read as a column called `KEY` or `INDEX`
 - Validation no longer reports a foreign key whose target differs from the table's name only by case. `REFERENCES Users` against a table created as `users` raised "Foreign key references non-existent table", once for that version and again for every later one. The check now resolves the name the way the rest of the plugin does, ignoring case
+- A file saved with a UTF-8 byte order mark (as Windows editors often do) no longer loses its first statement. The mark stayed in front of the text, so the first `CREATE TABLE` of a schema file was not recognised and its table was missing from the baseline, and a migration starting with `DROP TABLE` did not drop the table
 
 ## [1.5.10] - 2026-12-12
 
