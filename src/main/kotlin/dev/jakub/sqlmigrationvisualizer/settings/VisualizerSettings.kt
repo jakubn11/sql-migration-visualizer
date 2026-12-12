@@ -7,9 +7,15 @@ import com.intellij.openapi.components.Storage
 import com.intellij.openapi.project.Project
 import dev.jakub.sqlmigrationvisualizer.generator.SqlDialect
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
-import com.intellij.util.xmlb.annotations.OptionTag
-import com.intellij.util.xmlb.annotations.Transient
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.builtins.MapSerializer
+import kotlinx.serialization.builtins.serializer
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 @Service(Service.Level.PROJECT)
 @State(
@@ -27,6 +33,8 @@ class VisualizerSettings(
         var y: Double = 0.0
     )
 
+    // The IDE stores a kotlinx-@Serializable state as JSON through this serializer, so
+    // xmlb annotations (@get:Transient, @OptionTag) are ignored here: only kotlinx ones count.
     @Serializable
     data class State(
         var showBaselineInTimeline: Boolean = true,
@@ -36,13 +44,14 @@ class VisualizerSettings(
         var erShowGrid: Boolean = true,
         var erLayoutColumns: Int = 0,
         // Held in VisualizerWorkspaceState (the workspace file); never written here.
-        @get:Transient
+        // webUiJson puts them back into what the bridge sends the web UI.
+        @Transient
         var erTablePositions: Map<String, Map<String, ErTablePosition>> = emptyMap(),
         var diffShowUnchangedColumns: Boolean = true,
         var rememberDiffSelections: Boolean = true,
-        @get:Transient
+        @Transient
         var lastDiffFromVersion: String = "",
-        @get:Transient
+        @Transient
         var lastDiffToVersion: String = "",
         var searchResultLimit: Int = 20,
         var validateOnRefresh: Boolean = true,
@@ -52,16 +61,14 @@ class VisualizerSettings(
         var defaultMigrationDirectory: String = "",
         var additionalMigrationDirectories: String = "",
         var migrationFileNamePattern: String = "{version}",
-        // What 1.5.13 and earlier wrote to the shared file under these names. Read once,
-        // moved to the workspace file, and left empty, so they are not written again.
-        @get:OptionTag("erTablePositions")
-        @kotlinx.serialization.Transient
+        // What 1.6.0 and earlier wrote to the shared file under these names. Read once,
+        // moved to the workspace file, and left empty: the IDE leaves values equal to the
+        // defaults out of the file, so they are not written again.
+        @SerialName("erTablePositions")
         var legacyErTablePositions: Map<String, Map<String, ErTablePosition>> = emptyMap(),
-        @get:OptionTag("lastDiffFromVersion")
-        @kotlinx.serialization.Transient
+        @SerialName("lastDiffFromVersion")
         var legacyLastDiffFromVersion: String = "",
-        @get:OptionTag("lastDiffToVersion")
-        @kotlinx.serialization.Transient
+        @SerialName("lastDiffToVersion")
         var legacyLastDiffToVersion: String = ""
     )
 
@@ -115,10 +122,10 @@ class VisualizerSettings(
 
     private fun pullWorkspace() {
         if (workspacePulled) return
-        val held = workspace?.state
+        val held = workspace?.current
         if (held != null) {
             myState = myState.copy(
-                erTablePositions = held.erTablePositions.mapValues { (_, positions) -> positions.sanitizedPositions() },
+                erTablePositions = held.erTablePositions.sanitizedLayouts(),
                 lastDiffFromVersion = sanitizeVersion(held.lastDiffFromVersion),
                 lastDiffToVersion = sanitizeVersion(held.lastDiffToVersion)
             )
@@ -178,14 +185,10 @@ class VisualizerSettings(
             defaultTab = sanitizeDefaultTab(defaultTab),
             preferredSqlDialect = SqlDialect.fromId(preferredSqlDialect).id,
             erLayoutColumns = erLayoutColumns.coerceIn(0, 10),
-            erTablePositions = erTablePositions.mapValues { (_, positions) ->
-                positions.sanitizedPositions()
-            },
+            erTablePositions = erTablePositions.sanitizedLayouts(),
             lastDiffFromVersion = sanitizeVersion(lastDiffFromVersion),
             lastDiffToVersion = sanitizeVersion(lastDiffToVersion),
-            legacyErTablePositions = legacyErTablePositions.mapValues { (_, positions) ->
-                positions.sanitizedPositions()
-            },
+            legacyErTablePositions = legacyErTablePositions.sanitizedLayouts(),
             legacyLastDiffFromVersion = sanitizeVersion(legacyLastDiffFromVersion),
             legacyLastDiffToVersion = sanitizeVersion(legacyLastDiffToVersion),
             searchResultLimit = searchResultLimit.coerceIn(5, 100),
@@ -194,11 +197,23 @@ class VisualizerSettings(
             migrationFileNamePattern = migrationFileNamePattern.trim().ifBlank { "{version}" }
         )
 
+    private fun Map<String, Map<String, ErTablePosition>>.sanitizedLayouts(): Map<String, Map<String, ErTablePosition>> =
+        entries
+            .mapNotNull { (version, maybePositions) ->
+                val positions: Map<String, ErTablePosition>? = maybePositions
+                val key = (version as String?)?.trim().orEmpty()
+                if (key.isEmpty() || positions == null) null else key to positions.sanitizedPositions()
+            }
+            .toMap()
+
+    // Entries can be null despite the types: a state read back by the IDE's serializer
+    // isn't checked against Kotlin's nullability (1.6.0's workspace file read as nulls).
     private fun Map<String, ErTablePosition>.sanitizedPositions(): Map<String, ErTablePosition> =
         entries
-            .mapNotNull { (tableName, position) ->
-                val sanitizedName = tableName.trim()
-                if (sanitizedName.isEmpty()) {
+            .mapNotNull { (tableName, maybePosition) ->
+                val position: ErTablePosition? = maybePosition
+                val sanitizedName = (tableName as String?)?.trim().orEmpty()
+                if (sanitizedName.isEmpty() || position == null) {
                     null
                 } else {
                     sanitizedName to ErTablePosition(
@@ -220,6 +235,26 @@ class VisualizerSettings(
 
         private fun sanitizeVersion(version: String): String =
             MigrationVersion.parse(version)?.toString().orEmpty()
+
+        private val webUiFormat = Json { encodeDefaults = true }
+
+        /**
+         * The settings as the web UI reads them. The ER layout and the diff selection are
+         * left out of State's own serialization (it is also what the IDE writes to the
+         * shared file), so they are put back here, over the legacy fields that share
+         * their names.
+         */
+        fun webUiJson(state: State): String {
+            val fields = webUiFormat.encodeToJsonElement(State.serializer(), state).jsonObject
+            val layouts = MapSerializer(String.serializer(), MapSerializer(String.serializer(), ErTablePosition.serializer()))
+            return JsonObject(
+                fields + mapOf(
+                    "erTablePositions" to webUiFormat.encodeToJsonElement(layouts, state.erTablePositions),
+                    "lastDiffFromVersion" to JsonPrimitive(state.lastDiffFromVersion),
+                    "lastDiffToVersion" to JsonPrimitive(state.lastDiffToVersion)
+                )
+            ).toString()
+        }
 
         fun getInstance(project: Project): VisualizerSettings =
             project.getService(VisualizerSettings::class.java)

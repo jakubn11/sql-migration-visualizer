@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The panel broke after a restart once a table had been dragged (1.6.0).** The ER diagram's table positions were saved to the workspace file in a form the IDE wrote but read back as empty entries. After the next restart the settings failed to load, which left the panel, the settings page and every save broken. The positions are now stored as plain XML, and positions 1.6.0 saved are read and kept. An entry that can't be read is skipped instead of failing every later read.
+- **The shared settings file stopped changing again (1.6.0).** The IDE stores these settings as JSON and ignored the markers that were meant to leave the table positions and the last compared versions out of `SqlMigrationVisualizer.xml`. So they were still written there on every drag or compare, and on an upgrade from 1.5.13 the saved layouts were dropped instead of being carried over. Both now move to the workspace file as 1.6.0 promised, and values earlier versions left in the shared file are read once and then left out.
+- **New migrations aren't proposed for a folder outside the project.** With no default directory set, the Create Migration dialog could pick the folder of a migration from an Additional directory outside the project, and creating there failed with "Path is outside the project". Only folders inside the project are proposed now.
+
 ## [1.6.0] - 2026-12-12
 
 ### Added

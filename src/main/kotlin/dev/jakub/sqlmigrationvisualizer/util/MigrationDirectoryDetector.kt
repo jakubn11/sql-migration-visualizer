@@ -28,9 +28,12 @@ internal object MigrationDirectoryDetector {
     ): String {
         resolvePreferredDirectory(basePath, preferredDirectory)?.let { return it }
 
+        // Migrations from an Additional directory outside the project are shown, but a new
+        // migration can't be created there, so neither they nor such a directory is the default.
         val existingMigrationDirectory = existingMigrationPaths
             .asSequence()
             .mapNotNull { path -> File(path).parentFile?.absolutePath }
+            .filter { directory -> isWithinProject(basePath, directory) }
             .distinct()
             .firstOrNull()
         if (existingMigrationDirectory != null) {
@@ -40,6 +43,7 @@ internal object MigrationDirectoryDetector {
         configuredDirectories
             .asSequence()
             .mapNotNull { configured -> resolvePreferredDirectory(basePath, configured) }
+            .filter { directory -> isWithinProject(basePath, directory) }
             .firstOrNull()
             ?.let { return it }
 
@@ -67,6 +71,11 @@ internal object MigrationDirectoryDetector {
             val projectRoot = basePath?.takeIf { it.isNotBlank() }?.let(::File) ?: return preferredFile.absolutePath
             File(projectRoot, trimmed).absolutePath
         }
+    }
+
+    private fun isWithinProject(basePath: String?, directory: String): Boolean {
+        val root = basePath?.takeIf { it.isNotBlank() } ?: return true
+        return File(directory).normalize().toPath().startsWith(File(root).normalize().toPath())
     }
 
     private fun findSchemaFileDirectory(projectRoot: File): File? =

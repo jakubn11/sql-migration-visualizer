@@ -534,7 +534,7 @@ class JcefBridge(
      */
     fun pushSettings(settings: VisualizerSettings.State) {
         settingsState = settings
-        pushJsonPayload("window.__onSettingsChanged", json.encodeToString(settings), "bridge://settings")
+        pushJsonPayload("window.__onSettingsChanged", VisualizerSettings.webUiJson(settings), "bridge://settings")
     }
 
     /**
