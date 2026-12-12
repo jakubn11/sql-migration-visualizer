@@ -23,15 +23,18 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.ide.ui.LafManagerListener
+import com.intellij.ui.components.JBLabel
+import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
-import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.util.Alarm
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.ui.JBUI
 import java.awt.BorderLayout
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
 import javax.swing.JComponent
 import javax.swing.JPanel
+import javax.swing.SwingConstants
 
 /**
  * Main panel that hosts the JCEF browser and manages the connection
@@ -49,8 +52,9 @@ class VisualizerPanel(
     )
 
     private val panel = JPanel(BorderLayout())
-    private val browser: JBCefBrowser
-    private val bridge: JcefBridge
+    // Null on an IDE runtime without JCEF: the panel then only shows a message, and
+    // nothing is scanned or pushed.
+    private val bridge: JcefBridge?
     private val parser = SqlParser()
     private val validator = MigrationValidator()
     private val settings = VisualizerSettings.getInstance(project)
@@ -70,43 +74,51 @@ class VisualizerPanel(
     init {
         Disposer.register(parentDisposable, this)
 
-        // Create JCEF browser with local HTML
-        browser = JBCefBrowser()
-        bridge = JcefBridge(project, browser)
-        bridge.onRefreshRequested = { refreshData() }
+        if (JBCefApp.isSupported()) {
+            val browser = JBCefBrowser()
+            Disposer.register(this, browser)
+            val jcefBridge = JcefBridge(project, browser)
+            bridge = jcefBridge
+            jcefBridge.onRefreshRequested = { refreshData() }
 
-        panel.add(browser.component, BorderLayout.CENTER)
+            panel.add(browser.component, BorderLayout.CENTER)
 
-        // Load the HTML UI
-        loadWebUI()
+            loadWebUI(browser, jcefBridge)
 
-        // Initial data scan
-        refreshData()
+            // Initial data scan
+            refreshData()
 
-        // Both topics are published on the application bus, and LafManagerListener.TOPIC
-        // isn't broadcast to project buses: a subscription on project.messageBus never fires.
-        // The editor scheme is listened to as well because it is what decides dark or light
-        // here, and it can change without the IDE theme changing.
-        val applicationBus = ApplicationManager.getApplication().messageBus.connect(this)
-        applicationBus.subscribe(
-            LafManagerListener.TOPIC,
-            LafManagerListener { bridge.pushTheme(isIdeUsingDarkTheme()) }
-        )
-        applicationBus.subscribe(
-            EditorColorsManager.TOPIC,
-            EditorColorsListener { bridge.pushTheme(isIdeUsingDarkTheme()) }
-        )
-        project.messageBus.connect(this).subscribe(
-            VirtualFileManager.VFS_CHANGES,
-            object : BulkFileListener {
-                override fun after(events: List<VFileEvent>) {
-                    events.forEach(::trackSchemaFileChange)
-                    if (pendingSqRefresh || pendingSqmRefresh) {
-                        scheduleAutoRefresh()
+            // Both topics are published on the application bus, and LafManagerListener.TOPIC
+            // isn't broadcast to project buses: a subscription on project.messageBus never fires.
+            // The editor scheme is listened to as well because it is what decides dark or light
+            // here, and it can change without the IDE theme changing.
+            val applicationBus = ApplicationManager.getApplication().messageBus.connect(this)
+            applicationBus.subscribe(
+                LafManagerListener.TOPIC,
+                LafManagerListener { jcefBridge.pushTheme(isIdeUsingDarkTheme()) }
+            )
+            applicationBus.subscribe(
+                EditorColorsManager.TOPIC,
+                EditorColorsListener { jcefBridge.pushTheme(isIdeUsingDarkTheme()) }
+            )
+            project.messageBus.connect(this).subscribe(
+                VirtualFileManager.VFS_CHANGES,
+                object : BulkFileListener {
+                    override fun after(events: List<VFileEvent>) {
+                        events.forEach(::trackSchemaFileChange)
+                        if (pendingSqRefresh || pendingSqmRefresh) {
+                            scheduleAutoRefresh()
+                        }
                     }
                 }
-            }
-        )
+            )
+        } else {
+            bridge = null
+            panel.add(
+                JBLabel(JCEF_UNSUPPORTED_MESSAGE, SwingConstants.CENTER).apply { border = JBUI.Borders.empty(16) },
+                BorderLayout.CENTER
+            )
+        }
     }
 
     private fun isIdeUsingDarkTheme(): Boolean {
@@ -116,7 +128,7 @@ class VisualizerPanel(
     /**
      * Load the bundled HTML file into the JCEF browser.
      */
-    private fun loadWebUI() {
+    private fun loadWebUI(browser: JBCefBrowser, bridge: JcefBridge) {
         val htmlContent = buildFullHtml()
         browser.loadHTML(htmlContent)
         bridge.injectBridge()
@@ -173,6 +185,7 @@ class VisualizerPanel(
      * Re-scan project files and push updated data to the web UI.
      */
     fun refreshData() {
+        val bridge = bridge ?: return
         val requestId = refreshSequence.incrementAndGet()
         val validateOnRefresh = settings.state.validateOnRefresh
         val previousValidation = validationResult
@@ -255,26 +268,32 @@ class VisualizerPanel(
     }
 
     fun onSettingsChanged() {
+        val bridge = bridge ?: return
         bridge.pushSettings(settings.state)
         bridge.pushMigrationDirectory()
         bridge.pushPendingMigrationSuggestion(schemaChangePromptService.getPendingMigrationSuggestion())
     }
 
     fun syncPendingMigrationSuggestion() {
-        bridge.pushPendingMigrationSuggestion(schemaChangePromptService.getPendingMigrationSuggestion())
+        bridge?.pushPendingMigrationSuggestion(schemaChangePromptService.getPendingMigrationSuggestion())
     }
 
     fun openPendingMigrationComposer() {
-        bridge.openPendingMigrationComposer()
+        bridge?.openPendingMigrationComposer()
     }
 
     override fun dispose() {
         refreshAlarm.cancelAllRequests()
         panelManager.clearPanel(this)
-        bridge.dispose()
+        bridge?.dispose()
     }
 
     private companion object {
         val PLACEHOLDER_PATTERN = Regex("""\{\{(\w+)}}""")
+        const val JCEF_UNSUPPORTED_MESSAGE =
+            "<html><div style='text-align:center'>SQL Migrations is drawn with JCEF, the IDE's embedded browser, " +
+                "which this IDE runtime doesn't provide.<br>Switch to a JetBrains Runtime with JCEF " +
+                "(Help | Find Action | Choose Boot Java Runtime for the IDE), restart the IDE and reopen " +
+                "this tool window.</div></html>"
     }
 }

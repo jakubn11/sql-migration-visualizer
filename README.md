@@ -107,6 +107,7 @@ Open the **SQL Migrations** panel at the bottom of the IDE. The plugin scans you
 | Two migrations have the same version | Open **Validate**, find the **Duplicate migration version** issue, and click **Renumber … to v&lt;N&gt;** on the file that should be bumped (typically the one from your feature branch). |
 | ER diagram is empty | Requires at least one parsed schema version with valid `CREATE TABLE` statements. |
 | Plugin panel is missing | Open **View → Tool Windows → SQL Migrations** or reopen the project. |
+| Panel shows a message about JCEF instead of the timeline | The IDE is running on a Java runtime without JCEF, the embedded browser the panel is drawn with. Run **Help → Find Action → Choose Boot Java Runtime for the IDE**, pick a JetBrains Runtime **with JCEF**, and restart. |
 | Changes not reflected | Click **Refresh** in the panel toolbar or re-save a migration file. |
 
 ## Local Development

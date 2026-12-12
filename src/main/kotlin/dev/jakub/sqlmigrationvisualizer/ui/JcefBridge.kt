@@ -607,6 +607,7 @@ class JcefBridge(
     }
 
     private fun executeJavaScript(script: String, source: String) {
+        if (browser.isDisposed) return
         browser.cefBrowser.executeJavaScript(script, source, 0)
     }
 

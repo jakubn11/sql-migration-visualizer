@@ -39,7 +39,7 @@ Run `./gradlew test` first, then `./gradlew runIde`. The full steps are in [docs
 - **6–9** Schema Diff, generated migrations, ER diagram zoom and pan, exports
 - **10–13** Create Migration dialog and SQL editor, editing, pending migrations
 - **14–15** validation issues and renumbering duplicates
-- **16–18** settings, light and dark theme, responsive breakpoints
+- **16–19** settings, light and dark theme, JCEF disposal and fallback, responsive breakpoints
 
 ## Package Map
 
