@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.5] - 2026-12-13
+
 ### Fixed
 - **A new migration's default folder is always inside the project.** A *Default migration directory* setting pointing outside the project was still proposed in Create Migration, which then failed, since the plugin never writes outside the project. The detected folder is proposed instead.
 - **A column named `key` or `index` with a space before its size is read as a column.** `key varchar (255)` was taken for an index on a column called `255`, and the column was missing from the table.
