@@ -128,6 +128,17 @@ class MigrationScanner(
                 (path.length > base.length && path.startsWith(base, ignoreCase) && path[base.length] == '/')
         }
 
+        /**
+         * Whether [path] is inside the project at [basePath], canonicalised as the bridge's write
+         * check is: what this says is editable, the bridge lets the panel write.
+         */
+        internal fun isWithinProject(basePath: String?, path: String): Boolean {
+            if (basePath.isNullOrBlank()) return false
+            val base = runCatching { File(basePath).canonicalFile }.getOrNull() ?: return false
+            val target = runCatching { File(path).canonicalFile }.getOrNull() ?: return false
+            return generateSequence(target) { it.parentFile }.any { it == base }
+        }
+
         /** Changes in, or above, an extra root: only migrations are read from there. */
         private fun extraRootImpactOf(path: String, isDirectory: Boolean, extraRoots: List<String>): ScanImpact {
             val inside = extraRoots.any { isAtOrUnder(path, it) }
@@ -324,10 +335,10 @@ class MigrationScanner(
      */
     fun scanMigrations(): List<MigrationFile> {
         val migrationFiles = mutableListOf<MigrationFile>()
-        projectBaseDir()?.let { collectMigrations(it, migrationFiles) }
+        projectBaseDir()?.let { collectMigrations(it, migrationFiles, editable = true) }
         for (path in extraMigrationRoots(project.basePath, additionalMigrationDirectories())) {
             val dir = LocalFileSystem.getInstance().findFileByPath(path)?.takeIf { it.isDirectory } ?: continue
-            collectMigrations(dir, migrationFiles)
+            collectMigrations(dir, migrationFiles, editable = isWithinProject(project.basePath, dir.path))
         }
         return migrationFiles.distinctBy { it.filePath }.sortedBy { it.version }
     }
@@ -337,7 +348,7 @@ class MigrationScanner(
      * lets an additional directory sit under `build/` or a dot-folder; below it the
      * usual directories are skipped.
      */
-    private fun collectMigrations(root: VirtualFile, migrationFiles: MutableList<MigrationFile>) {
+    private fun collectMigrations(root: VirtualFile, migrationFiles: MutableList<MigrationFile>, editable: Boolean) {
         VfsUtilCore.visitChildrenRecursively(root, object : VirtualFileVisitor<Unit>() {
             override fun visitFile(file: VirtualFile): Boolean {
                 if (file.isDirectory) return file == root || !isSkippedDirectoryName(file.name)
@@ -352,7 +363,8 @@ class MigrationScanner(
                             filePath = file.path,
                             fileName = file.name,
                             statements = statements,
-                            rawContent = content
+                            rawContent = content,
+                            editable = editable
                         )
                     )
                 }

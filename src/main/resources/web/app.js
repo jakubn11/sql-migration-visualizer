@@ -806,6 +806,13 @@
     }
 
     // Must match MigrationFileNaming.nextFreeVersion on the Kotlin side, which renames the file.
+    // Files the panel may not change: migrations from an Additional directory outside the project.
+    function isReadOnlyMigrationPath(filePath) {
+        return (state.schemaVersions || []).some(function(version) {
+            return version.migrationFile && version.migrationFile.filePath === filePath && version.migrationFile.editable === false;
+        });
+    }
+
     function computeNextFreeVersion() {
         return MigrationVersions.next((state.schemaVersions || []).map(function(version) { return version.version; }));
     }
@@ -1202,6 +1209,7 @@
                 actions.push(
                     '<button type="button" class="btn btn-ghost btn-sm issue-action-btn" data-validation-action="open-file" data-issue-index="' + index + '" data-file-path="' + escapeHtml(filePath) + '">Open ' + fileLabel + '</button>'
                 );
+                if (isReadOnlyMigrationPath(filePath)) return;
                 actions.push(
                     '<button type="button" class="btn btn-ghost btn-sm issue-action-btn" data-validation-action="renumber-duplicate" data-issue-index="' + index + '" data-file-path="' + escapeHtml(filePath) + '" data-target-version="' + renumberTarget + '">Renumber ' + fileLabel + ' to v' + renumberTarget + '</button>'
                 );

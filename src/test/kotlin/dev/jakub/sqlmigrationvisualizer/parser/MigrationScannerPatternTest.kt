@@ -220,4 +220,21 @@ class MigrationScannerPatternTest {
             MigrationScanner.scanImpactOf("/work/app", "/Users/me/Shared/DB/V3__x.sql", isDirectory = false, listOf("/Users/me/shared/db"))
         )
     }
+
+    @Test
+    fun `only a migration inside the project is offered for editing`() {
+        val top = kotlin.io.path.createTempDirectory("smv-edit").toFile()
+        try {
+            val project = java.io.File(top, "app").apply { mkdirs() }
+            val shared = java.io.File(top, "shared-migrations").apply { mkdirs() }
+            val beside = java.io.File(top, "app-other").apply { mkdirs() }
+            assertTrue(MigrationScanner.isWithinProject(project.path, java.io.File(project, "build/db").path))
+            assertFalse(MigrationScanner.isWithinProject(project.path, shared.path))
+            assertFalse(MigrationScanner.isWithinProject(project.path, beside.path))
+            assertFalse(MigrationScanner.isWithinProject(project.path, java.io.File(project, "../shared-migrations").path))
+            assertFalse(MigrationScanner.isWithinProject(null, project.path))
+        } finally {
+            top.deleteRecursively()
+        }
+    }
 }

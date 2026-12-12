@@ -132,7 +132,9 @@
 
             title.textContent = version.migrationFile ? version.migrationFile.fileName : 'Baseline schema';
 
-            if (version.migrationFile) {
+            // A migration from an Additional directory outside the project is shown and opened,
+            // never written: Edit and Delete would only fail.
+            if (version.migrationFile && version.migrationFile.editable !== false) {
                 gotoBtn.style.display = 'inline-flex';
                 gotoBtn.onclick = function() {
                     if (!window.AppActions || !window.AppActions.openMigrationComposer) return;
