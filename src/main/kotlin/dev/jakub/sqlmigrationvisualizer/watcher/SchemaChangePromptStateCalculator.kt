@@ -42,6 +42,22 @@ internal object SchemaChangePromptStateCalculator {
      * The statements the timeline starts from. Nothing while the question is open or when the user said the
      * migrations start from an empty database; otherwise the recorded history baseline, then the tracked one.
      */
+    /**
+     * The state a check stores: [next], computed on a background thread from [before], unless the
+     * user answered where the history starts while it ran ([current] holds the answer). The answer
+     * is kept; overwritten, the question came back.
+     */
+    fun keepChoiceMadeMeanwhile(
+        before: SchemaChangePromptService.State,
+        current: SchemaChangePromptService.State,
+        next: SchemaChangePromptService.State
+    ): SchemaChangePromptService.State =
+        if (current.historyBaselineChoice != before.historyBaselineChoice) {
+            next.copy(historyBaselineChoice = current.historyBaselineChoice)
+        } else {
+            next
+        }
+
     fun timelineBaseline(state: SchemaChangePromptService.State, hasMigrations: Boolean): List<String> {
         if (!hasMigrations) return emptyList()
         if (state.historyBaselineChoice == HistoryBaselineChoice.ASK ||

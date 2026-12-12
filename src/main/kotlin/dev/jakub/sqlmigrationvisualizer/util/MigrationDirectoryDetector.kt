@@ -26,7 +26,10 @@ internal object MigrationDirectoryDetector {
         existingMigrationPaths: List<String>,
         configuredDirectories: List<String> = emptyList()
     ): String {
-        resolvePreferredDirectory(basePath, preferredDirectory)?.let { return it }
+        // The setting too: a default outside the project was proposed, and Create then failed.
+        resolvePreferredDirectory(basePath, preferredDirectory)
+            ?.takeIf { directory -> isWithinProject(basePath, directory) }
+            ?.let { return it }
 
         // Migrations from an Additional directory outside the project are shown, but a new
         // migration can't be created there, so neither they nor such a directory is the default.

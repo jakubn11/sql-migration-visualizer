@@ -106,4 +106,30 @@ class MigrationDirectoryDetectorTest {
             parent.deleteRecursively()
         }
     }
+
+    @Test
+    fun `a default migration directory outside the project is passed over`() {
+        val parent = createTempDirectory("migration-dir-detector-").toFile()
+        try {
+            val projectDir = File(parent, "app").apply { mkdirs() }
+            val shared = File(parent, "shared/migrations").apply { mkdirs() }
+            val inside = File(projectDir, "db/migrations").apply { mkdirs() }
+            File(inside, "V2__more.sql").writeText("CREATE TABLE b (id INT);")
+
+            val detected = MigrationDirectoryDetector.detect(
+                basePath = projectDir.absolutePath,
+                preferredDirectory = shared.absolutePath,
+                existingMigrationPaths = listOf(File(inside, "V2__more.sql").absolutePath),
+            )
+
+            assertEquals(inside.absolutePath, detected)
+            // Relative and inside the project, it still wins.
+            assertEquals(
+                File(projectDir, "sql").absolutePath,
+                MigrationDirectoryDetector.detect(projectDir.absolutePath, "sql", listOf(File(inside, "V2__more.sql").absolutePath)),
+            )
+        } finally {
+            parent.deleteRecursively()
+        }
+    }
 }

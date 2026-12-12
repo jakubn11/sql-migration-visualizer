@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **A new migration's default folder is always inside the project.** A *Default migration directory* setting pointing outside the project was still proposed in Create Migration, which then failed, since the plugin never writes outside the project. The detected folder is proposed instead.
+- **A column named `key` or `index` with a space before its size is read as a column.** `key varchar (255)` was taken for an index on a column called `255`, and the column was missing from the table.
+- **Constraints follow their columns.** A table-level `UNIQUE`, `CHECK` or index outlived the column it was on when that column was dropped, and kept the old name when it was renamed, so the rebuild draft warned about a constraint on a column that no longer existed. It now goes with a dropped column and follows a renamed one.
+- **Your answer to "where does the history start?" sticks.** Answered while a background check of the schema files was running, it was overwritten when the check finished, and the question came back.
+
 ## [1.6.4] - 2026-12-12
 
 ### Fixed

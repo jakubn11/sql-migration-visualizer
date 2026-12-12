@@ -38,8 +38,10 @@ class SqlParser {
         // called `checksum` or `unique_id` stay columns. `KEY` only counts before a name
         // and a bracket, so a column called `key` still parses — and `key varchar(10)`
         // differs from `KEY idx(col)` by what the bracket opens with.
+        // An index's bracket opens on a column or an expression, a type's on a size: `key varchar (255)`
+        // is a column named key (it read as an index, and the column disappeared).
         private val NON_COLUMN_DEFINITION_PATTERN = Regex(
-            """^(?:CONSTRAINT|UNIQUE|CHECK)\b|^EXCLUDE\s*(?:USING\b|\()|^(?:FULLTEXT|SPATIAL)\s+(?:INDEX|KEY)\b|^(?:INDEX|KEY)\s*(?:$IDENTIFIER_SEGMENT\s+)?(?:USING\s+\w+\s+)?\(|^(?:INDEX|KEY)\s+$IDENTIFIER_SEGMENT\s*\(\s*[`"\[A-Za-z_]""",
+            """^(?:CONSTRAINT|UNIQUE|CHECK)\b|^EXCLUDE\s*(?:USING\b|\()|^(?:FULLTEXT|SPATIAL)\s+(?:INDEX|KEY)\b|^(?:INDEX|KEY)\s*(?:$IDENTIFIER_SEGMENT\s+)?(?:USING\s+\w+\s+)?\((?=\s*[`"\[A-Za-z_(])(?!\s*MAX\s*\))|^(?:INDEX|KEY)\s+$IDENTIFIER_SEGMENT\s*\((?!\s*MAX\s*\))\s*[`"\[A-Za-z_]""",
             RegexOption.IGNORE_CASE
         )
         private val ALTER_RENAME_TABLE_PATTERN = Regex(
@@ -164,6 +166,10 @@ class SqlParser {
             RegexOption.IGNORE_CASE
         )
         private val WHITESPACE_PATTERN = Regex("""\s+""")
+        private val CONSTRAINT_REFERENCES_PATTERN = Regex("""\bREFERENCES\b""", RegexOption.IGNORE_CASE)
+        private val STRING_LITERAL_PATTERN = Regex("""'(?:[^']|'')*'""")
+        // A quoted name (its inside), or a bare word that isn't a function call.
+        private val CONSTRAINT_IDENTIFIER_PATTERN = Regex("""[`"\[]([^`"\]]+)[`"\]]|(?<![\w$.])([A-Za-z_][\w$]*)(?![\w$]|\s*\()""")
     }
 
     /**
@@ -710,6 +716,7 @@ class SqlParser {
         )
         if (!originalColumn.name.equals(mergedColumn.name, ignoreCase = true)) {
             updateReferencedColumnName(schema, tableName, originalColumn.name, mergedColumn.name)
+            renameInConstraints(schema, tableName, originalColumn.name, mergedColumn.name)
         }
     }
 
@@ -734,6 +741,7 @@ class SqlParser {
             foreignKeys = updateColumnForeignKeys(existing, oldName, renamedColumn.name, inlineForeignKey)
         )
         updateReferencedColumnName(schema, tableName, oldName, renamedColumn.name)
+        renameInConstraints(schema, tableName, oldName, renamedColumn.name)
         return true
     }
 
@@ -753,6 +761,46 @@ class SqlParser {
             }
         )
         removeForeignKeysReferencingColumn(schema, tableName, columnName)
+        schema[tableName]?.let { table ->
+            val kept = table.unmodeledConstraints.filterNot { constraintNamesColumn(it, columnName) }
+            if (kept.size != table.unmodeledConstraints.size) schema[tableName] = table.copy(unmodeledConstraints = kept)
+        }
+    }
+
+    /**
+     * Whether a table-level constraint or index line uses [columnName]: an identifier in its brackets,
+     * before any REFERENCES (the other table's columns) and outside string literals. Not its name:
+     * `CONSTRAINT email UNIQUE (login)` doesn't use a column email.
+     */
+    private fun constraintNamesColumn(definition: String, columnName: String): Boolean {
+        var found = false
+        forEachConstraintColumn(definition) { _, name -> if (name.equals(columnName, ignoreCase = true)) found = true }
+        return found
+    }
+
+    private fun renameInConstraints(
+        schema: MutableMap<String, TableSchema>,
+        tableName: String,
+        oldName: String,
+        newName: String
+    ) {
+        val table = schema[tableName] ?: return
+        val renamed = table.unmodeledConstraints.map { definition ->
+            val hits = mutableListOf<IntRange>()
+            forEachConstraintColumn(definition) { range, name -> if (name.equals(oldName, ignoreCase = true)) hits += range }
+            hits.asReversed().fold(definition) { text, range -> text.replaceRange(range, newName) }
+        }
+        if (renamed != table.unmodeledConstraints) schema[tableName] = table.copy(unmodeledConstraints = renamed)
+    }
+
+    private fun forEachConstraintColumn(definition: String, action: (IntRange, String) -> Unit) {
+        val start = definition.indexOf('(').takeIf { it >= 0 } ?: return
+        val end = CONSTRAINT_REFERENCES_PATTERN.find(definition, start)?.range?.first ?: definition.length
+        val masked = definition.substring(0, end).replace(STRING_LITERAL_PATTERN) { " ".repeat(it.value.length) }
+        CONSTRAINT_IDENTIFIER_PATTERN.findAll(masked, start).forEach { match ->
+            val group = match.groups[1] ?: match.groups[2] ?: return@forEach
+            action(group.range, group.value)
+        }
     }
 
     private fun extractInlineForeignKey(columnName: String, definition: String): ForeignKey? {

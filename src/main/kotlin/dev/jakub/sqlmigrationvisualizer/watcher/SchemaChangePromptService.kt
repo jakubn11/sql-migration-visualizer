@@ -71,6 +71,7 @@ class SchemaChangePromptService(
         SAVE
     }
 
+    @Volatile
     private var myState = State()
     private val parser = SqlParser()
     private val generator = MigrationGenerator()
@@ -214,9 +215,10 @@ class SchemaChangePromptService(
     private fun checkForSchemaChanges(trigger: SuggestionTrigger) {
         if (project.isDisposed) return
 
+        val before = myState
         val snapshot = readSnapshot()
         val calculation = SchemaChangePromptStateCalculator.calculate(
-            currentState = myState,
+            currentState = before,
             snapshot = SchemaChangeSnapshot(
                 migrations = snapshot.migrations,
                 baselineStatements = snapshot.baselineStatements,
@@ -225,13 +227,13 @@ class SchemaChangePromptService(
             ),
             trigger = trigger,
             generatedSql = if (snapshot.baselineStatements.isNotEmpty()) {
-                buildMigration(myState.trackedBaselineStatements, snapshot.baselineStatements)
+                buildMigration(before.trackedBaselineStatements, snapshot.baselineStatements)
             } else {
                 null
             }
         )
 
-        myState = calculation.nextState
+        myState = SchemaChangePromptStateCalculator.keepChoiceMadeMeanwhile(before, myState, calculation.nextState)
 
         if (calculation.shouldExpireNotification) {
             activeNotification?.expire()

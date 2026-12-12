@@ -143,4 +143,18 @@ class HistoryBaselineChoiceTest {
         trigger = SchemaChangePromptService.SuggestionTrigger.INITIALIZE,
         generatedSql = null
     )
+
+    @Test
+    fun `an answer given while a check runs is not overwritten by it`() {
+        val before = SchemaChangePromptService.State()
+        val asked = calculate(before, migrations = listOf(addEmail)).nextState
+        val answered = asked.copy(historyBaselineChoice = HistoryBaselineChoice.EMPTY)
+        // The next check started before the answer and finished after it.
+        val next = calculate(asked, migrations = listOf(addEmail)).nextState
+
+        val stored = SchemaChangePromptStateCalculator.keepChoiceMadeMeanwhile(asked, answered, next)
+
+        assertEquals(HistoryBaselineChoice.EMPTY, stored.historyBaselineChoice)
+        assertEquals(next, SchemaChangePromptStateCalculator.keepChoiceMadeMeanwhile(asked, asked, next))
+    }
 }

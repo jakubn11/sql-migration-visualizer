@@ -592,6 +592,35 @@ class SqlParserTest {
     private fun createTable(statement: String): TableSchema =
         parser.buildSchemaTimeline(listOf(statement), emptyList()).single().tables.values.single()
 
+    @Test
+    fun `a column named key with a space before its size is still a column`() {
+        val users = applyToUsers(
+            "ALTER TABLE users ADD key varchar (255)",
+            "ALTER TABLE users ADD index nvarchar (MAX)",
+            "ALTER TABLE users ADD KEY idx_name (name)",
+            "ALTER TABLE users ADD INDEX ((lower(name)))"
+        )
+
+        assertEquals(listOf("id", "name", "legacy", "key", "index"), users.columns.map { it.name })
+        assertEquals(2, users.unmodeledConstraints.size)
+    }
+
+    @Test
+    fun `a constraint goes with its dropped column and follows a renamed one`() {
+        val users = applyToUsers(
+            "ALTER TABLE users ADD CONSTRAINT legacy UNIQUE (name)",
+            "ALTER TABLE users ADD UNIQUE (legacy, id)",
+            "ALTER TABLE users ADD CONSTRAINT name_ok CHECK (name <> 'legacy' AND length(name) > 0)",
+            "ALTER TABLE users DROP COLUMN legacy",
+            "ALTER TABLE users RENAME COLUMN name TO login"
+        )
+
+        assertEquals(
+            listOf("CONSTRAINT legacy UNIQUE (login)", "CONSTRAINT name_ok CHECK (login <> 'legacy' AND length(login) > 0)"),
+            users.unmodeledConstraints
+        )
+    }
+
     private fun applyToUsers(vararg statements: String): TableSchema {
         val migration = MigrationFile(
             version = MigrationVersion.of(1), filePath = "/tmp/1.sql", fileName = "1.sql", rawContent = "",
