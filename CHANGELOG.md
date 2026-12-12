@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.2] - 2026-12-12
+
 ### Fixed
 - A migration from an **Additional migration directory** outside the project opens from the panel. It was on the timeline, but clicking it failed with "Path is outside the project". Opening is the only action that reaches outside the project: editing, deleting and renumbering still work only on files inside it.
 
