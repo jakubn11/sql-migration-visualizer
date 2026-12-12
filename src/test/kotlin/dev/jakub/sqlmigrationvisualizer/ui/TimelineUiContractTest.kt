@@ -2,6 +2,7 @@ package dev.jakub.sqlmigrationvisualizer.ui
 
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 class TimelineUiContractTest {
@@ -23,6 +24,19 @@ class TimelineUiContractTest {
         assertContains(panelSource, "Open SQL")
         assertContains(panelSource, "Column Lineage")
         assertContains(panelSource, "Lineage")
+    }
+
+    @Test
+    fun `timeline escapes file names and table names before writing markup`() {
+        val timelineJs = resourceText("/web/timeline.js")
+
+        assertContains(timelineJs, "escapeHtml(version.migrationFile.fileName)")
+        assertContains(timelineJs, "escapeHtml(focusedTableName)")
+        val rawInMarkup = Regex("""\$\{[^}]*\bfileName\b[^}]*}""").findAll(timelineJs)
+            .map { it.value }
+            .filterNot { it.contains("escapeHtml(") }
+            .toList()
+        assertEquals(emptyList(), rawInMarkup)
     }
 
     private fun resourceText(path: String): String =

@@ -162,7 +162,7 @@
                 '<div class="search-result-body">' +
                     '<div class="search-result-heading">' +
                         '<span class="search-result-label">' + title + '</span>' +
-                        '<span class="search-result-version">v' + result.version + '</span>' +
+                        '<span class="search-result-version">v' + escapeHtml(String(result.version)) + '</span>' +
                     '</div>' +
                     '<div class="search-result-meta">' + escapeHtml(meta) + '</div>' +
                 '</div>' +

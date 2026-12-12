@@ -77,9 +77,9 @@
                     : versionStr;
 
                 node.innerHTML = `
-                    <div class="${dotClass}" title="Version ${versionStr}">${dotText}</div>
+                    <div class="${dotClass}" title="Version ${escapeHtml(versionStr)}">${escapeHtml(dotText)}</div>
                     <div class="timeline-label">
-                        <div class="timeline-version">${version.migrationFile ? version.migrationFile.fileName : 'Baseline'}</div>
+                        <div class="timeline-version">${version.migrationFile ? escapeHtml(version.migrationFile.fileName) : 'Baseline'}</div>
                     </div>
                 `;
 
@@ -242,7 +242,7 @@
                         ? 'No changed tables in this migration'
                         : (version.migrationFile ? 'No tables in this migration snapshot' : 'Baseline schema is empty');
                 const emptyText = focusedTableName
-                    ? 'Choose another version in the timeline to see when ' + focusedTableName + ' was added, changed, or removed.'
+                    ? 'Choose another version in the timeline to see when ' + escapeHtml(focusedTableName) + ' was added, changed, or removed.'
                     : showingOnlyChanged
                         ? 'This migration does not change any table definitions. Switch back to all tables to inspect the full schema snapshot.'
                         : (version.migrationFile
@@ -411,7 +411,7 @@
                             <div class="table-history-item-header">
                                 <div>
                                     <div class="table-history-item-title">${escapeHtml(item.title)}</div>
-                                    <div class="table-history-item-meta">Version ${item.version}${item.fileLabel ? ' • ' + escapeHtml(item.fileLabel) : ''}</div>
+                                    <div class="table-history-item-meta">Version ${escapeHtml(String(item.version))}${item.fileLabel ? ' • ' + escapeHtml(item.fileLabel) : ''}</div>
                                 </div>
                                 <span class="table-history-status ${item.status}">${escapeHtml(item.statusLabel)}</span>
                             </div>
@@ -437,7 +437,7 @@
                             <div class="table-history-item-header">
                                 <div>
                                     <div class="table-history-item-title">${escapeHtml(item.title)}</div>
-                                    <div class="table-history-item-meta">Version ${item.version}${item.fileLabel ? ' • ' + escapeHtml(item.fileLabel) : ''}</div>
+                                    <div class="table-history-item-meta">Version ${escapeHtml(String(item.version))}${item.fileLabel ? ' • ' + escapeHtml(item.fileLabel) : ''}</div>
                                 </div>
                                 <span class="table-history-status ${item.status}">${escapeHtml(item.statusLabel)}</span>
                             </div>

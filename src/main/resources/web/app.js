@@ -1280,7 +1280,7 @@
             if (issue.version != null || issue.filePath) {
                 metaHtml = '<div class="issue-meta">';
                 if (issue.version != null) {
-                    metaHtml += `<span class="issue-tag">v${issue.version}</span>`;
+                    metaHtml += `<span class="issue-tag">v${escapeHtml(String(issue.version))}</span>`;
                 }
                 if (issue.filePath) {
                     metaHtml += `<span class="issue-file-link" onclick="window.__bridge && window.__bridge.openFile('${escapeJs(issue.filePath)}')">${escapeHtml(issue.filePath.split('/').pop())}</span>`;
