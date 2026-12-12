@@ -39,6 +39,28 @@ class TimelineUiContractTest {
         assertEquals(emptyList(), rawInMarkup)
     }
 
+    @Test
+    fun `inline click handlers pass every value as a quoted, escaped string`() {
+        // A version written bare into a handler is read as a JavaScript number: 1.10 becomes 1.1, 010 becomes 8,
+        // and 1.2.3 is a syntax error that leaves the button dead.
+        val handler = Regex("""\bon[a-z]+="([^"]*)"""")
+        val interpolation = Regex("""\$\{[^}]*}""")
+        val bare = listOf("/web/timeline.js", "/web/schema-diff.js", "/web/app.js").flatMap { path ->
+            val source = resourceText(path)
+            handler.findAll(source).flatMap { attribute ->
+                val code = attribute.groupValues[1]
+                interpolation.findAll(code)
+                    .filterNot { match ->
+                        match.value.startsWith("\${escapeJs(") &&
+                            code.getOrNull(match.range.first - 1) == '\'' &&
+                            code.getOrNull(match.range.last + 1) == '\''
+                    }
+                    .map { "$path: ${it.value}" }
+            }.toList()
+        }
+        assertEquals(emptyList(), bare)
+    }
+
     private fun resourceText(path: String): String =
         javaClass.getResourceAsStream(path)
             ?.bufferedReader()

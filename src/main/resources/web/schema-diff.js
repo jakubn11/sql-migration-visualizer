@@ -287,7 +287,7 @@
                         <div class="diff-table-header">
                             <span>${escapeHtml(tableDiff.name)}</span>
                             <span class="status-tag ${tableDiff.status}">${tableDiff.status}</span>
-                            <button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Focus table history" onclick="window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableDiff.name)}', ${document.getElementById('diff-to').value})">History</button>
+                            <button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Focus table history" onclick="window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableDiff.name)}', '${escapeJs(String(document.getElementById('diff-to').value))}')">History</button>
                             <button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Open related schema file" onclick="window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableDiff.name)}'}))">Open SQL</button>
                             <div class="diff-table-pills">${summaryPills.join('')}</div>
                         </div>
@@ -323,7 +323,7 @@
                 <div class="diff-line ${lineClass}" data-column-name="${escapeHtml(column.name)}">
                     <span class="diff-prefix">${prefix}</span>
                     <div class="diff-line-content">
-                        <div class="diff-line-main">${main}<button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableName)}', ${document.getElementById('diff-to').value}, '${escapeJs(column.name)}')">Lineage</button><button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableName)}',columnName:'${escapeJs(column.name)}'}))">SQL</button></div>
+                        <div class="diff-line-main">${main}<button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableName)}', '${escapeJs(String(document.getElementById('diff-to').value))}', '${escapeJs(column.name)}')">Lineage</button><button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableName)}',columnName:'${escapeJs(column.name)}'}))">SQL</button></div>
                         ${changeMeta ? `<div class="diff-line-meta">${changeMeta}</div>` : ''}
                     </div>
                 </div>

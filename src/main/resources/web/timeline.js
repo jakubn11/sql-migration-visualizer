@@ -312,7 +312,7 @@
                                 <span class="col-name">${escapeHtml(col.name)}</span>
                                 ${pkBadge}${fkBadge}${nullBadge}
                                 <span class="col-type">${escapeHtml(col.type)}</span>
-                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', ${version.version}, '${escapeJs(col.name)}')">Lineage</button>
+                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
                             </div>
                         `;
                     }).join('');
@@ -328,7 +328,7 @@
                                 <span class="col-name">${escapeHtml(col.name)}</span>
                                 ${pkBadge}${nullBadge}
                                 <span class="col-type">${escapeHtml(col.type)}</span>
-                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', ${version.version}, '${escapeJs(col.name)}')">Lineage</button>
+                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
                             </div>
                         `;
                     }).join('');
@@ -341,7 +341,7 @@
                                 <div class="table-card-meta">
                                     ${statusLabel}
                                     <span class="table-col-count">${table.columns.length} col${table.columns.length !== 1 ? 's' : ''}</span>
-                                    <button type="button" class="btn btn-accent btn-xs" title="Focus table history" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', ${version.version})">History</button>
+                                    <button type="button" class="btn btn-accent btn-xs" title="Focus table history" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}')">History</button>
                                     <button type="button" class="btn btn-accent btn-xs" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(name)}'}))">Open SQL</button>
                                 </div>
                             </div>
@@ -404,7 +404,7 @@
             const itemsHtml = history.length > 0
                 ? history.map(function(item) {
                     const diffButton = item.fromVersion != null
-                        ? `<button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.compareVersions(${item.fromVersion}, ${item.version})">Compare</button>`
+                        ? `<button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.compareVersions('${escapeJs(String(item.fromVersion))}', '${escapeJs(String(item.version))}')">Compare</button>`
                         : '';
                     return `
                         <div class="table-history-item ${item.status}">
@@ -422,7 +422,7 @@
                                 return '<span class="table-history-change-chip' + kindClass + '">' + escapeHtml(line) + '</span>';
                             }).join('')}</div>` : ''}
                             <div class="table-history-actions">
-                                <button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableName)}', ${item.version})">View Version</button>
+                                <button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableName)}', '${escapeJs(String(item.version))}')">View Version</button>
                                 ${diffButton}
                             </div>
                         </div>
