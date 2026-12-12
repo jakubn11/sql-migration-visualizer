@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.4] - 2026-12-12
+
 ### Fixed
 - **A migration from an Additional directory outside the project is read-only in the panel.** Edit, Delete and Renumber were still offered for it, though the plugin never writes outside the project: Delete did nothing after you confirmed it, and Renumber stayed stuck on "Renaming…". Those controls are now hidden for such a migration; it still opens like any other.
 
