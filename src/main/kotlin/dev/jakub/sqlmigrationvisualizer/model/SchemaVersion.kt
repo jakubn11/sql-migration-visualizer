@@ -26,5 +26,17 @@ data class ChangesSummary(
     val columnsRemoved: Map<String, List<String>> = emptyMap(),
     val removedColumnDefs: Map<String, List<ColumnDef>> = emptyMap(),
     val totalStatements: Int = 0,
-    val risk: MigrationRisk? = null
+    val risk: MigrationRisk? = null,
+    val renames: SchemaRenames = SchemaRenames()
+)
+
+/**
+ * Tables and columns that kept their data under a new name.
+ * [tables] maps old name to new name; [columns] maps a table's new name to its
+ * columns' old name to new name.
+ */
+@Serializable
+data class SchemaRenames(
+    val tables: Map<String, String> = emptyMap(),
+    val columns: Map<String, Map<String, String>> = emptyMap()
 )

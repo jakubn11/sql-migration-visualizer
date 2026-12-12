@@ -2,10 +2,12 @@ package dev.jakub.sqlmigrationvisualizer.generator
 
 import dev.jakub.sqlmigrationvisualizer.model.ColumnDef
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
+import dev.jakub.sqlmigrationvisualizer.model.SchemaRenames
 import dev.jakub.sqlmigrationvisualizer.model.SchemaVersion
 import dev.jakub.sqlmigrationvisualizer.model.TableSchema
 import kotlin.test.Test
 import kotlin.test.assertContains
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 
 class MigrationGeneratorTest {
@@ -207,6 +209,22 @@ class MigrationGeneratorTest {
         assertContains(sql, "PRAGMA foreign_keys=ON;")
         assertFalse(sql.contains("ALTER TABLE users ALTER COLUMN"), "SQLite must not emit ALTER COLUMN")
         assertFalse(sql.contains("MODIFY COLUMN"), "SQLite must not emit MODIFY COLUMN")
+    }
+
+    @Test
+    fun `detectRenames reports the renames the generated SQL performs`() {
+        val id = ColumnDef(name = "id", type = "INTEGER", nullable = false, isPrimaryKey = true)
+        val columnRename = generator.detectRenames(
+            schemaVersion(1, TableSchema("users", listOf(id, ColumnDef("name", "TEXT")), primaryKey = listOf("id"))),
+            schemaVersion(2, TableSchema("users", listOf(id, ColumnDef("full_name", "TEXT")), primaryKey = listOf("id")))
+        )
+        val tableRename = generator.detectRenames(
+            schemaVersion(1, TableSchema("users", listOf(id), primaryKey = listOf("id"))),
+            schemaVersion(2, TableSchema("accounts", listOf(id), primaryKey = listOf("id")))
+        )
+
+        assertEquals(SchemaRenames(columns = mapOf("users" to mapOf("name" to "full_name"))), columnRename)
+        assertEquals(SchemaRenames(tables = mapOf("users" to "accounts")), tableRename)
     }
 
     private fun schemaVersion(version: Int, table: TableSchema): SchemaVersion =

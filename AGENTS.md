@@ -83,7 +83,9 @@ The model classes and their fields — in [docs/implementation-notes.md](docs/im
 ## Risk Analyser Rules
 
 HIGH: table drop, column drop, required column added without default, type narrowing
-MEDIUM: NULL tightening, type change (non-narrowing), PK/FK changes
+MEDIUM: NULL tightening, type change (non-narrowing), PK/FK changes, table or column rename
+
+A rename is only a rename when `SchemaRenames` says so — `SqlParser` records it from the migration's own `RENAME` / `CHANGE` statements, `MigrationGenerator.detectRenames` from the renames its draft performs. Without it the old name reads as dropped (HIGH). The data survives a rename; what breaks is whatever still uses the old name.
 
 ## Validator Issue Codes
 

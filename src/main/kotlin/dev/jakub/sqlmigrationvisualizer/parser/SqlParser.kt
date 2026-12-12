@@ -4,6 +4,7 @@ import dev.jakub.sqlmigrationvisualizer.analyzer.SchemaChangeRiskAnalyzer
 import dev.jakub.sqlmigrationvisualizer.model.*
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
 import java.util.TreeMap
+import java.util.TreeSet
 
 /**
  * Lightweight SQL parser for common SQL DDL statements.
@@ -183,8 +184,9 @@ class SqlParser {
                 entry.value.columns.associateBy { it.name }
             }
 
+            val renameTracker = RenameTracker()
             for (stmt in migration.statements) {
-                applyStatement(stmt, currentSchema)
+                applyStatement(stmt, currentSchema, renameTracker)
             }
 
             val newTables = currentSchema.keys.toSet()
@@ -215,7 +217,8 @@ class SqlParser {
                 tables = currentSnapshot,
                 migrationFile = migration
             )
-            val risk = SchemaChangeRiskAnalyzer.analyze(previousVersion, nextVersion)
+            val renames = renameTracker.resolve(previousVersion.tables, currentSnapshot)
+            val risk = SchemaChangeRiskAnalyzer.analyze(previousVersion, nextVersion, renames)
 
             versions.add(
                 nextVersion.copy(
@@ -227,7 +230,8 @@ class SqlParser {
                         columnsRemoved = columnsRemoved,
                         removedColumnDefs = removedColumnDefs,
                         totalStatements = migration.statements.size,
-                        risk = risk
+                        risk = risk,
+                        renames = renames
                     ),
                     risk = risk
                 )
@@ -246,27 +250,36 @@ class SqlParser {
      * takes Postgres' `ALTER TABLE IF EXISTS t` apart, whose `IF` would otherwise be read
      * as the table.
      */
-    private fun applyStatement(statement: String, schema: MutableMap<String, TableSchema>) {
+    private fun applyStatement(
+        statement: String,
+        schema: MutableMap<String, TableSchema>,
+        renames: RenameTracker? = null
+    ) {
         val trimmed = statement.trim()
         val head = ALTER_TABLE_HEAD_PATTERN.find(trimmed)
         if (head == null) {
-            applySingleAction(trimmed, schema)
+            applySingleAction(trimmed, schema, renames)
             return
         }
         val table = head.groupValues[1]
         splitByTopLevelComma(trimmed.substring(head.range.last + 1))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
-            .forEach { action -> applySingleAction("ALTER TABLE $table $action", schema) }
+            .forEach { action -> applySingleAction("ALTER TABLE $table $action", schema, renames) }
     }
 
-    private fun applySingleAction(trimmed: String, schema: MutableMap<String, TableSchema>) {
+    private fun applySingleAction(
+        trimmed: String,
+        schema: MutableMap<String, TableSchema>,
+        renames: RenameTracker?
+    ) {
         // Try CREATE TABLE
         CREATE_TABLE_PATTERN.find(trimmed)?.let { match ->
             val tableName = normalizeIdentifier(match.groupValues[1])
             val body = match.groupValues[2]
             val table = parseCreateTableBody(tableName, body)
             schema[tableName] = table
+            renames?.tableReplaced(tableName)
             return
         }
 
@@ -340,7 +353,9 @@ class SqlParser {
             val tableName = normalizeIdentifier(match.groupValues[1])
             val oldName = normalizeIdentifier(match.groupValues[2]).substringAfterLast('.')
             val newName = normalizeIdentifier(match.groupValues[3]).substringAfterLast('.')
-            renameColumn(schema, tableName, oldName, newName)
+            if (renameColumn(schema, tableName, oldName, newName)) {
+                renames?.columnRenamed(tableName, oldName, newName)
+            }
             return
         }
 
@@ -350,6 +365,7 @@ class SqlParser {
             if (match.groupValues[2].isEmpty() && target.uppercase() in DROPPED_NON_COLUMNS) return
             val columnName = normalizeIdentifier(target).substringAfterLast('.')
             dropColumn(schema, tableName, columnName)
+            renames?.columnDropped(tableName, columnName)
             return
         }
 
@@ -430,7 +446,9 @@ class SqlParser {
             val definition = match.groupValues[3].trim()
             val updatedColumn = parseColumnDefinition(definition) ?: return
             val inlineForeignKey = extractInlineForeignKey(updatedColumn.name, definition)
-            renameColumn(schema, tableName, oldName, updatedColumn.name, updatedColumn, inlineForeignKey)
+            if (renameColumn(schema, tableName, oldName, updatedColumn.name, updatedColumn, inlineForeignKey)) {
+                renames?.columnRenamed(tableName, oldName, updatedColumn.name)
+            }
             return
         }
 
@@ -442,6 +460,7 @@ class SqlParser {
             val existing = schema.remove(oldName) ?: return
             schema[newName] = existing.copy(name = newName)
             updateReferencedTableName(schema, oldName, newName)
+            renames?.tableRenamed(oldName, newName)
             return
         }
 
@@ -452,6 +471,7 @@ class SqlParser {
                 val tableName = normalizeIdentifier(name)
                 schema.remove(tableName)
                 removeForeignKeysReferencingTable(schema, tableName)
+                renames?.tableReplaced(tableName)
             }
             return
         }
@@ -601,9 +621,9 @@ class SqlParser {
         newName: String,
         replacement: ColumnDef? = null,
         inlineForeignKey: ForeignKey? = null
-    ) {
-        val existing = schema[tableName] ?: return
-        val originalColumn = existing.columns.firstOrNull { it.name.equals(oldName, ignoreCase = true) } ?: return
+    ): Boolean {
+        val existing = schema[tableName] ?: return false
+        val originalColumn = existing.columns.firstOrNull { it.name.equals(oldName, ignoreCase = true) } ?: return false
         val renamedColumn = replacement?.copy(isPrimaryKey = replacement.isPrimaryKey || originalColumn.isPrimaryKey)
             ?: originalColumn.copy(name = newName)
         val updatedColumns = existing.columns.map { column ->
@@ -615,6 +635,7 @@ class SqlParser {
             foreignKeys = updateColumnForeignKeys(existing, oldName, renamedColumn.name, inlineForeignKey)
         )
         updateReferencedColumnName(schema, tableName, oldName, renamedColumn.name)
+        return true
     }
 
     private fun dropColumn(
@@ -818,4 +839,92 @@ class SqlParser {
             .removeSuffix(",")
             .replace(Regex("""\s+"""), " ")
             .uppercase()
+
+    /**
+     * Follows RENAME statements through one migration, so a rename isn't read as the
+     * old name dropped and a new one added. Names are tracked back to what they were
+     * before the migration: `a → b`, then `b → c`, is `a → c`.
+     */
+    private class RenameTracker {
+        private val tableOrigins = caseInsensitiveMap<String>()
+        private val columnOrigins = caseInsensitiveMap<MutableMap<String, String>>()
+        // Created or dropped by this migration: whatever carries the name now holds no
+        // data from before, so renames inside it are not renames of earlier columns.
+        private val replacedTables = TreeSet(String.CASE_INSENSITIVE_ORDER)
+
+        fun tableRenamed(oldName: String, newName: String) {
+            if (replacedTables.remove(oldName)) {
+                tableReplaced(newName)
+                return
+            }
+            val origin = tableOrigins.remove(oldName) ?: oldName
+            val columns = columnOrigins.remove(oldName)
+            tableOrigins.remove(newName)
+            columnOrigins.remove(newName)
+            replacedTables.remove(newName)
+            tableOrigins[newName] = origin
+            if (columns != null) columnOrigins[newName] = columns
+        }
+
+        fun tableReplaced(tableName: String) {
+            tableOrigins.remove(tableName)
+            columnOrigins.remove(tableName)
+            replacedTables.add(tableName)
+        }
+
+        fun columnRenamed(tableName: String, oldName: String, newName: String) {
+            if (tableName in replacedTables) return
+            val columns = columnOrigins.getOrPut(tableName) { caseInsensitiveMap() }
+            columns[newName] = columns.remove(oldName) ?: oldName
+        }
+
+        fun columnDropped(tableName: String, columnName: String) {
+            columnOrigins[tableName]?.remove(columnName)
+        }
+
+        /**
+         * The renames that hold between the schema [before] the migration and the one
+         * [after] it. A rename whose old name is in use again, or whose new name was
+         * already taken, is left out — those stay a drop and an add.
+         */
+        fun resolve(before: Map<String, TableSchema>, after: Map<String, TableSchema>): SchemaRenames {
+            val tables = linkedMapOf<String, String>()
+            for ((currentName, originName) in tableOrigins) {
+                val origin = before.table(originName) ?: continue
+                val current = after.table(currentName) ?: continue
+                if (origin.name == current.name) continue
+                val caseOnly = origin.name.equals(current.name, ignoreCase = true)
+                if (!caseOnly && (after.table(originName) != null || before.table(currentName) != null)) continue
+                tables[origin.name] = current.name
+            }
+
+            val columns = linkedMapOf<String, Map<String, String>>()
+            for ((currentName, origins) in columnOrigins) {
+                val current = after.table(currentName) ?: continue
+                val origin = before.table(tableOrigins[currentName] ?: currentName) ?: continue
+                if (origin.name != current.name && tables[origin.name] != current.name) continue
+                val renamed = linkedMapOf<String, String>()
+                for ((newColumn, oldColumn) in origins) {
+                    val old = origin.column(oldColumn) ?: continue
+                    val new = current.column(newColumn) ?: continue
+                    if (old.name == new.name) continue
+                    val caseOnly = old.name.equals(new.name, ignoreCase = true)
+                    if (!caseOnly && (current.column(old.name) != null || origin.column(new.name) != null)) continue
+                    renamed[old.name] = new.name
+                }
+                if (renamed.isNotEmpty()) columns[current.name] = renamed
+            }
+
+            return SchemaRenames(tables, columns)
+        }
+
+        private fun Map<String, TableSchema>.table(name: String): TableSchema? =
+            entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+
+        private fun TableSchema.column(name: String): ColumnDef? =
+            columns.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+        private fun <V> caseInsensitiveMap(): MutableMap<String, V> =
+            TreeMap { left, right -> left.compareTo(right, ignoreCase = true) }
+    }
 }

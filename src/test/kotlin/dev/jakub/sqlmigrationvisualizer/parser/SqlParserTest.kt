@@ -1,7 +1,9 @@
 package dev.jakub.sqlmigrationvisualizer.parser
 
 import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
+import dev.jakub.sqlmigrationvisualizer.model.MigrationRiskLevel
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
+import dev.jakub.sqlmigrationvisualizer.model.SchemaVersion
 import dev.jakub.sqlmigrationvisualizer.model.TableSchema
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -417,6 +419,90 @@ class SqlParserTest {
         assertEquals(listOf("id", "email", "name", "key"), table.columns.map { it.name })
         assertEquals("VARCHAR(10)", table.columns.first { it.name == "key" }.type)
         assertEquals(listOf("id"), table.primaryKey)
+    }
+
+    @Test
+    fun `renaming a table is recorded as a rename and is medium risk`() {
+        val version = applyToBlog("ALTER TABLE users RENAME TO accounts")
+
+        assertEquals(mapOf("users" to "accounts"), version.changesSummary?.renames?.tables)
+        assertEquals(MigrationRiskLevel.MEDIUM, version.risk?.level)
+        assertEquals(listOf("Table renamed"), version.risk?.items?.map { it.title })
+        assertEquals("accounts", version.tables["posts"]?.foreignKeys?.single()?.referencedTable)
+    }
+
+    @Test
+    fun `renaming a column is recorded as a rename and is medium risk`() {
+        val version = applyToBlog(
+            "ALTER TABLE users RENAME COLUMN id TO user_id",
+            "ALTER TABLE users CHANGE COLUMN name full_name TEXT NOT NULL"
+        )
+
+        assertEquals(
+            mapOf("users" to mapOf("id" to "user_id", "name" to "full_name")),
+            version.changesSummary?.renames?.columns
+        )
+        assertEquals(MigrationRiskLevel.MEDIUM, version.risk?.level)
+        assertEquals(listOf("Column renamed", "Column renamed"), version.risk?.items?.map { it.title })
+    }
+
+    @Test
+    fun `renames are followed through a chain and across a table rename`() {
+        val version = applyToBlog(
+            "ALTER TABLE users RENAME COLUMN name TO title",
+            "ALTER TABLE users RENAME TO people",
+            "ALTER TABLE people RENAME COLUMN title TO full_name",
+            "ALTER TABLE people RENAME TO accounts"
+        )
+
+        val renames = assertNotNull(version.changesSummary).renames
+        assertEquals(mapOf("users" to "accounts"), renames.tables)
+        assertEquals(mapOf("accounts" to mapOf("name" to "full_name")), renames.columns)
+        assertEquals(listOf("Table renamed", "Column renamed"), version.risk?.items?.map { it.title })
+    }
+
+    @Test
+    fun `a column renamed and then dropped is still a dropped column`() {
+        val version = applyToBlog(
+            "ALTER TABLE users RENAME COLUMN name TO full_name",
+            "ALTER TABLE users DROP COLUMN full_name"
+        )
+
+        assertTrue(assertNotNull(version.changesSummary).renames.columns.isEmpty())
+        assertEquals(MigrationRiskLevel.HIGH, version.risk?.level)
+        assertTrue(version.risk?.items?.any { it.title == "Column dropped" } == true)
+    }
+
+    @Test
+    fun `a table rebuilt under a temporary name is not recorded as a rename`() {
+        val version = applyToBlog(
+            "CREATE TABLE users__new (id INTEGER PRIMARY KEY, full_name TEXT NOT NULL)",
+            "INSERT INTO users__new (id, full_name) SELECT id, name FROM users",
+            "DROP TABLE users",
+            "ALTER TABLE users__new RENAME TO users",
+            "CREATE TABLE drafts (id INTEGER PRIMARY KEY)",
+            "ALTER TABLE drafts RENAME TO notes"
+        )
+
+        val renames = assertNotNull(version.changesSummary).renames
+        assertTrue(renames.tables.isEmpty())
+        assertTrue(renames.columns.isEmpty())
+        assertTrue(version.risk?.items?.any { it.title == "Column dropped" } == true)
+        assertFalse(version.risk?.items?.any { it.title == "Table renamed" } == true)
+    }
+
+    private fun applyToBlog(vararg statements: String): SchemaVersion {
+        val migration = MigrationFile(
+            version = MigrationVersion.of(1), filePath = "/tmp/1.sql", fileName = "1.sql", rawContent = "",
+            statements = statements.toList()
+        )
+        return parser.buildSchemaTimeline(
+            listOf(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT NOT NULL)",
+                "CREATE TABLE posts (id INTEGER PRIMARY KEY, user_id INTEGER REFERENCES users(id))"
+            ),
+            listOf(migration)
+        ).last()
     }
 
     private fun createTable(statement: String): TableSchema =

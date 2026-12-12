@@ -5,20 +5,31 @@ import dev.jakub.sqlmigrationvisualizer.model.ForeignKey
 import dev.jakub.sqlmigrationvisualizer.model.MigrationRisk
 import dev.jakub.sqlmigrationvisualizer.model.MigrationRiskItem
 import dev.jakub.sqlmigrationvisualizer.model.MigrationRiskLevel
+import dev.jakub.sqlmigrationvisualizer.model.SchemaRenames
 import dev.jakub.sqlmigrationvisualizer.model.SchemaVersion
 import dev.jakub.sqlmigrationvisualizer.model.TableSchema
 
 internal object SchemaChangeRiskAnalyzer {
 
-    fun analyze(from: SchemaVersion, to: SchemaVersion): MigrationRisk {
+    /**
+     * [renames] names what kept its data under a new name. Without it a rename can only
+     * be read as the old name dropped and the new one added.
+     */
+    fun analyze(from: SchemaVersion, to: SchemaVersion, renames: SchemaRenames = SchemaRenames()): MigrationRisk {
         val items = mutableListOf<MigrationRiskItem>()
 
         val fromTables = from.tables
         val toTables = to.tables
-        val tableNames = (fromTables.keys + toTables.keys).toSortedSet()
+        val oldNameOf = renames.tables.entries
+            .filter { (oldName, newName) ->
+                oldName in fromTables && oldName !in toTables && newName in toTables && newName !in fromTables
+            }
+            .associate { (oldName, newName) -> newName to oldName }
+        val tableNames = (fromTables.keys + toTables.keys - oldNameOf.values.toSet()).toSortedSet()
 
         for (tableName in tableNames) {
-            val before = fromTables[tableName]
+            val oldName = oldNameOf[tableName]
+            val before = fromTables[oldName ?: tableName]
             val after = toTables[tableName]
 
             when {
@@ -44,7 +55,26 @@ internal object SchemaChangeRiskAnalyzer {
                 }
 
                 before != null && after != null -> {
-                    items += analyzeTableDelta(before, after)
+                    if (oldName != null && !oldName.equals(after.name, ignoreCase = true)) {
+                        items += MigrationRiskItem(
+                            level = MigrationRiskLevel.MEDIUM,
+                            title = "Table renamed",
+                            detail = "$oldName is renamed to ${after.name}. Its data stays, but queries, views and application code that use the old name stop working.",
+                            tableName = after.name
+                        )
+                    }
+                    val columnRenames = columnRenamesFor(before, after, renames)
+                    for ((oldColumn, newColumn) in columnRenames) {
+                        if (oldColumn.equals(newColumn, ignoreCase = true)) continue
+                        items += MigrationRiskItem(
+                            level = MigrationRiskLevel.MEDIUM,
+                            title = "Column renamed",
+                            detail = "${after.name}.$oldColumn is renamed to $newColumn. Its data stays, but queries and application code that use the old name stop working.",
+                            tableName = after.name,
+                            columnName = newColumn
+                        )
+                    }
+                    items += analyzeTableDelta(underNewNames(before, after.name, columnRenames, renames), after)
                 }
             }
         }
@@ -68,6 +98,50 @@ internal object SchemaChangeRiskAnalyzer {
             score = score,
             headline = headline,
             items = items.take(8)
+        )
+    }
+
+    private fun columnRenamesFor(before: TableSchema, after: TableSchema, renames: SchemaRenames): Map<String, String> =
+        renames.columns.entries
+            .firstOrNull { it.key.equals(after.name, ignoreCase = true) }
+            ?.value.orEmpty()
+            .filter { (oldColumn, newColumn) ->
+                before.columns.any { it.name == oldColumn } && after.columns.any { it.name == newColumn }
+            }
+
+    /**
+     * [before] as it would read had its renames already happened — its own columns, and
+     * the tables and columns its foreign keys point at — so that only real changes are
+     * left for the comparison with the table after the migration.
+     */
+    private fun underNewNames(
+        before: TableSchema,
+        newName: String,
+        columnRenames: Map<String, String>,
+        renames: SchemaRenames
+    ): TableSchema {
+        fun Map<String, String>.newNameOf(name: String): String =
+            entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value ?: name
+
+        return before.copy(
+            name = newName,
+            columns = before.columns.map { it.copy(name = columnRenames.newNameOf(it.name)) },
+            primaryKey = before.primaryKey.map { columnRenames.newNameOf(it) },
+            foreignKeys = before.foreignKeys.map { foreignKey ->
+                val referencedTable = if (foreignKey.referencedTable.equals(before.name, ignoreCase = true)) {
+                    newName
+                } else {
+                    renames.tables.newNameOf(foreignKey.referencedTable)
+                }
+                val referencedColumnRenames = renames.columns.entries
+                    .firstOrNull { it.key.equals(referencedTable, ignoreCase = true) }
+                    ?.value.orEmpty()
+                foreignKey.copy(
+                    columns = foreignKey.columns.map { columnRenames.newNameOf(it) },
+                    referencedTable = referencedTable,
+                    referencedColumns = foreignKey.referencedColumns.map { referencedColumnRenames.newNameOf(it) }
+                )
+            }
         )
     }
 

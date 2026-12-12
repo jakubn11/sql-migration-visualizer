@@ -4,6 +4,7 @@ import dev.jakub.sqlmigrationvisualizer.model.ColumnDef
 import dev.jakub.sqlmigrationvisualizer.model.ForeignKey
 import dev.jakub.sqlmigrationvisualizer.model.MigrationRiskLevel
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
+import dev.jakub.sqlmigrationvisualizer.model.SchemaRenames
 import dev.jakub.sqlmigrationvisualizer.model.SchemaVersion
 import dev.jakub.sqlmigrationvisualizer.model.TableSchema
 import kotlin.test.Test
@@ -195,6 +196,127 @@ class SchemaChangeRiskAnalyzerTest {
         assertEquals(MigrationRiskLevel.LOW, risk.level)
         assertTrue(risk.items.isEmpty())
         assertEquals("Low-risk additive change", risk.headline)
+    }
+
+    @Test
+    fun `renamed table is medium risk and not reported as dropped`() {
+        val columns = listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true), ColumnDef("email", "TEXT", nullable = false))
+        val before = schemaVersion(1, TableSchema("users", columns, primaryKey = listOf("id")))
+        val after = schemaVersion(2, TableSchema("accounts", columns, primaryKey = listOf("id")))
+
+        val risk = SchemaChangeRiskAnalyzer.analyze(before, after, SchemaRenames(tables = mapOf("users" to "accounts")))
+
+        assertEquals(MigrationRiskLevel.MEDIUM, risk.level)
+        assertEquals(listOf("Table renamed"), risk.items.map { it.title })
+        assertEquals("accounts", risk.items.single().tableName)
+        assertTrue("users is renamed to accounts" in risk.items.single().detail)
+    }
+
+    @Test
+    fun `the same two tables without a recorded rename are still a drop`() {
+        val columns = listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true))
+        val before = schemaVersion(1, TableSchema("users", columns, primaryKey = listOf("id")))
+        val after = schemaVersion(2, TableSchema("accounts", columns, primaryKey = listOf("id")))
+
+        val risk = SchemaChangeRiskAnalyzer.analyze(before, after)
+
+        assertEquals(MigrationRiskLevel.HIGH, risk.level)
+        assertTrue(risk.items.any { it.title == "Table dropped" })
+    }
+
+    @Test
+    fun `renamed column is medium risk and not reported as dropped`() {
+        val before = schemaVersion(
+            1,
+            TableSchema(
+                "users",
+                listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true), ColumnDef("name", "TEXT", nullable = false)),
+                primaryKey = listOf("id")
+            )
+        )
+        val after = schemaVersion(
+            2,
+            TableSchema(
+                "users",
+                listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true), ColumnDef("full_name", "TEXT", nullable = false)),
+                primaryKey = listOf("id")
+            )
+        )
+
+        val risk = SchemaChangeRiskAnalyzer.analyze(
+            before,
+            after,
+            SchemaRenames(columns = mapOf("users" to mapOf("name" to "full_name")))
+        )
+
+        assertEquals(MigrationRiskLevel.MEDIUM, risk.level)
+        assertEquals(listOf("Column renamed"), risk.items.map { it.title })
+        assertEquals("full_name", risk.items.single().columnName)
+    }
+
+    @Test
+    fun `renaming a primary key column does not report a primary key or foreign key change`() {
+        val before = SchemaVersion(
+            version = MigrationVersion.of(1),
+            tables = mapOf(
+                "users" to TableSchema("users", listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true)), primaryKey = listOf("id")),
+                "posts" to TableSchema(
+                    "posts",
+                    listOf(ColumnDef("user_id", "INTEGER")),
+                    foreignKeys = listOf(ForeignKey(listOf("user_id"), "users", listOf("id")))
+                )
+            ),
+            migrationFile = null
+        )
+        val after = SchemaVersion(
+            version = MigrationVersion.of(2),
+            tables = mapOf(
+                "people" to TableSchema("people", listOf(ColumnDef("person_id", "INTEGER", nullable = false, isPrimaryKey = true)), primaryKey = listOf("person_id")),
+                "posts" to TableSchema(
+                    "posts",
+                    listOf(ColumnDef("user_id", "INTEGER")),
+                    foreignKeys = listOf(ForeignKey(listOf("user_id"), "people", listOf("person_id")))
+                )
+            ),
+            migrationFile = null
+        )
+
+        val risk = SchemaChangeRiskAnalyzer.analyze(
+            before,
+            after,
+            SchemaRenames(tables = mapOf("users" to "people"), columns = mapOf("people" to mapOf("id" to "person_id")))
+        )
+
+        assertEquals(MigrationRiskLevel.MEDIUM, risk.level)
+        assertEquals(listOf("Table renamed", "Column renamed"), risk.items.map { it.title })
+    }
+
+    @Test
+    fun `a renamed column that also narrows its type keeps the high risk of the change`() {
+        val before = schemaVersion(1, TableSchema("t", listOf(ColumnDef("bio", "TEXT"))))
+        val after = schemaVersion(2, TableSchema("t", listOf(ColumnDef("summary", "VARCHAR(100)"))))
+
+        val risk = SchemaChangeRiskAnalyzer.analyze(before, after, SchemaRenames(columns = mapOf("t" to mapOf("bio" to "summary"))))
+
+        assertEquals(MigrationRiskLevel.HIGH, risk.level)
+        assertTrue(risk.items.any { it.title == "Column renamed" })
+        assertTrue(risk.items.any { "narrows" in it.detail })
+        assertFalse(risk.items.any { it.title == "Column dropped" })
+    }
+
+    @Test
+    fun `a recorded rename whose old table still exists is not trusted`() {
+        val columns = listOf(ColumnDef("id", "INTEGER"))
+        val before = schemaVersion(1, TableSchema("users", columns))
+        val after = SchemaVersion(
+            version = MigrationVersion.of(2),
+            tables = mapOf("users" to TableSchema("users", columns), "accounts" to TableSchema("accounts", columns)),
+            migrationFile = null
+        )
+
+        val risk = SchemaChangeRiskAnalyzer.analyze(before, after, SchemaRenames(tables = mapOf("users" to "accounts")))
+
+        assertTrue(risk.items.isEmpty())
     }
 
     private fun schemaVersion(version: Int, table: TableSchema): SchemaVersion =

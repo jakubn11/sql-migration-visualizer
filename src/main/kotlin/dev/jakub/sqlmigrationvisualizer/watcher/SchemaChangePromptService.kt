@@ -153,7 +153,11 @@ class SchemaChangePromptService(
             ?: SchemaVersion(MigrationVersion.ZERO, emptyMap(), null)
         val currentSchema = parser.buildSchemaTimeline(snapshot.baselineStatements, emptyList()).firstOrNull()
             ?: SchemaVersion(MigrationVersion.ZERO, emptyMap(), null)
-        val risk = SchemaChangeRiskAnalyzer.analyze(previousSchema, currentSchema)
+        val risk = SchemaChangeRiskAnalyzer.analyze(
+            previousSchema,
+            currentSchema,
+            generator.detectRenames(previousSchema, currentSchema)
+        )
         val suggestedVersion = MigrationFileNaming.nextFreeVersion(snapshot.migrations.map { it.version })
         val suggestedName = suggestMigrationName(myState.pendingMigrationSql)
         val suggestedFileName = MigrationFileNaming.buildFileName(

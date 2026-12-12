@@ -45,6 +45,7 @@ All models are `@Serializable` (kotlinx-serialization-json 1.7.3):
 
 - `SchemaVersion` — full DB state at one version; has `tables`, `migrationFile`, `changesSummary`, `risk`
 - `TableSchema` — `name`, `columns: List<ColumnDef>`, `primaryKey`, `foreignKeys`
+- `SchemaRenames` (in `ChangesSummary.renames`) — `tables`: old name → new name; `columns`: the table's new name → (old column → new column). Chains inside one migration are collapsed (`a → b → c` is `a → c`); a table the migration creates or drops is never a rename source, so a SQLite rebuild (`CREATE t__new` … `DROP t` … `RENAME t__new TO t`) records nothing. `tablesAdded` / `tablesRemoved` / `columnsRemoved` still list both sides of a rename, which is what the timeline draws
 - `ColumnDef` — `name`, `type`, `nullable`, `defaultValue`, `isPrimaryKey`
 - `ValidationIssue` — codes: `NO_MIGRATIONS`, `VERSION_GAP`, `DUPLICATE_VERSION`, `EMPTY_MIGRATION`, `ALTER_TABLE_TARGET_MISSING`, `TRANSACTION_STATEMENT`, `DROP_TABLE_STATEMENT`, `FOREIGN_KEY_TARGET_MISSING`
 - `MigrationRisk` — `level` (LOW/MEDIUM/HIGH), `score`, `headline`, `items`

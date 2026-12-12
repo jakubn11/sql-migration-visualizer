@@ -2,6 +2,7 @@ package dev.jakub.sqlmigrationvisualizer.generator
 
 import dev.jakub.sqlmigrationvisualizer.model.ColumnDef
 import dev.jakub.sqlmigrationvisualizer.model.ForeignKey
+import dev.jakub.sqlmigrationvisualizer.model.SchemaRenames
 import dev.jakub.sqlmigrationvisualizer.model.SchemaVersion
 import dev.jakub.sqlmigrationvisualizer.model.TableSchema
 
@@ -54,6 +55,22 @@ class MigrationGenerator {
         } else {
             statements.joinToString("\n\n")
         }
+    }
+
+    /**
+     * The renames [generateMigration] reads into the same two versions, so that a risk
+     * report describes the SQL this generator writes rather than a drop and an add.
+     */
+    fun detectRenames(from: SchemaVersion, to: SchemaVersion): SchemaRenames {
+        val tables = detectTableRenames(from.tables, to.tables).toMap()
+        val columns = linkedMapOf<String, Map<String, String>>()
+        (from.tables.keys intersect to.tables.keys).sorted().forEach { tableName ->
+            val fromTable = from.tables[tableName] ?: return@forEach
+            val toTable = to.tables[tableName] ?: return@forEach
+            val renamed = detectColumnRenames(fromTable, toTable)
+            if (renamed.isNotEmpty()) columns[toTable.name] = renamed
+        }
+        return SchemaRenames(tables, columns)
     }
 
     private fun generateTableChanges(
