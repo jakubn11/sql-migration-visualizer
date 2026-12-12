@@ -214,7 +214,7 @@ Builds with Gradle 9.9.3 and IntelliJ Platform Gradle Plugin 2.20.1. Gradle prin
 
 ## Documentation
 
-- Update `CHANGELOG.md` for every commit — add an entry under the appropriate version.
+- Update `CHANGELOG.md` for every commit — add an entry under `## [Unreleased]`.
 - Update `README.md` when a change is user-facing: new features, changed behaviour, new keyboard shortcuts, new supported file patterns.
 - Update `INSTALL.md` when installation steps, requirements, or supported IntelliJ versions change.
 - Internal refactors and non-visible bug fixes do not require README or INSTALL updates.
@@ -223,7 +223,8 @@ Do not add `Co-Authored-By:` trailers to git commits.
 
 ## Before Every Commit
 
-1. **Bump `pluginVersion`** in `gradle.properties` using these rules:
+1. **Update `CHANGELOG.md`** — add an entry under `## [Unreleased]` with a short summary of what changed.
+2. **Leave `pluginVersion` alone.** It changes only in the `Release x.y.z` commit, which bumps it in `gradle.properties` and turns `[Unreleased]` into `## [x.y.z] - <date>`, leaving an empty `[Unreleased]` above it. Pick the number by what has landed since the last release:
 
    | Change | Bump | Example |
    |--------|------|---------|
@@ -231,7 +232,6 @@ Do not add `Co-Authored-By:` trailers to git commits.
    | Bug fix, style tweak, refactor | **patch** `x.x.+1` | `1.1.x → 1.1.x+1` |
    | Breaking change or major rewrite | **major** `+1.0.0` | `1.x.x → 2.0.0` |
 
-2. **Update `CHANGELOG.md`** — add an entry under the new version with a short summary of what changed.
 3. **Update `README.md`** if the change is user-facing.
 
 4. **Suggest a GitHub Release** after every commit if any of the following apply — say "this looks like a good point to publish a GitHub Release":
