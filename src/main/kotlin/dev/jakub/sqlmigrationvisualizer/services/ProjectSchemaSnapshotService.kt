@@ -9,6 +9,7 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.components.Service
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.ThrowableComputable
+import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
 import com.intellij.openapi.vfs.newvfs.events.VFileCreateEvent
@@ -141,7 +142,8 @@ class ProjectSchemaSnapshotService(
             val isDirectory = (event as? VFileCreateEvent)?.isDirectory ?: (event.file?.isDirectory == true)
             val paths = when {
                 event is VFileMoveEvent -> listOf(event.oldPath, event.newPath)
-                event is VFilePropertyChangeEvent && event.isRename -> listOf(event.oldPath, event.newPath)
+                // propertyName rather than isRename: isRename is experimental API before 2026.1.
+                event is VFilePropertyChangeEvent && event.propertyName == VirtualFile.PROP_NAME -> listOf(event.oldPath, event.newPath)
                 event is VFilePropertyChangeEvent && isDirectory -> emptyList()
                 else -> listOf(event.path)
             }
