@@ -32,10 +32,13 @@ class SqlParser {
             """ALTER\s+TABLE\s+$OPTIONAL_ONLY$QUALIFIED_IDENTIFIER\s+ADD\s+(COLUMN\s+)?(IF\s+NOT\s+EXISTS\s+)?(.+)""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
-        // What `ADD` introduces when it isn't a column: a constraint, or a MySQL index.
-        // `KEY` only counts before a name and a bracket, so a column called `key` still parses.
-        private val ADDED_NON_COLUMN_PATTERN = Regex(
-            """^(?:CONSTRAINT|UNIQUE|CHECK)\b|^EXCLUDE\s*(?:USING\b|\()|^(?:FULLTEXT|SPATIAL)\s+(?:INDEX|KEY)\b|^(?:INDEX|KEY)\s*(?:$IDENTIFIER_SEGMENT\s+)?(?:USING\s+\w+\s+)?\(""",
+        // What `ADD`, or a line of `CREATE TABLE`, introduces when it isn't a column: a
+        // constraint, or a MySQL index. The keywords end at a word boundary, so columns
+        // called `checksum` or `unique_id` stay columns. `KEY` only counts before a name
+        // and a bracket, so a column called `key` still parses — and `key varchar(10)`
+        // differs from `KEY idx(col)` by what the bracket opens with.
+        private val NON_COLUMN_DEFINITION_PATTERN = Regex(
+            """^(?:CONSTRAINT|UNIQUE|CHECK)\b|^EXCLUDE\s*(?:USING\b|\()|^(?:FULLTEXT|SPATIAL)\s+(?:INDEX|KEY)\b|^(?:INDEX|KEY)\s*(?:$IDENTIFIER_SEGMENT\s+)?(?:USING\s+\w+\s+)?\(|^(?:INDEX|KEY)\s+$IDENTIFIER_SEGMENT\s*\(\s*[`"\[A-Za-z_]""",
             RegexOption.IGNORE_CASE
         )
         private val ALTER_RENAME_TABLE_PATTERN = Regex(
@@ -320,7 +323,7 @@ class SqlParser {
             val tableName = normalizeIdentifier(match.groupValues[1])
             val existing = schema[tableName] ?: return
             val definition = match.groupValues[4].trim()
-            if (match.groupValues[2].isEmpty() && ADDED_NON_COLUMN_PATTERN.containsMatchIn(definition)) return
+            if (match.groupValues[2].isEmpty() && NON_COLUMN_DEFINITION_PATTERN.containsMatchIn(definition)) return
             val newColumn = parseColumnDefinition(definition) ?: return
             val ifNotExists = match.groupValues[3].isNotEmpty()
             if (ifNotExists && existing.columns.any { it.name.equals(newColumn.name, ignoreCase = true) }) return
@@ -470,7 +473,6 @@ class SqlParser {
 
             val pkMatch = PRIMARY_KEY_CONSTRAINT_PATTERN.find(trimmedPart)
             val fkMatch = FOREIGN_KEY_PATTERN.find(trimmedPart)
-            val upperPart = trimmedPart.uppercase()
 
             if (pkMatch != null) {
                 // Table-level PRIMARY KEY constraint
@@ -482,8 +484,8 @@ class SqlParser {
                 val refTable = normalizeIdentifier(fkMatch.groupValues[3])
                 val refColumns = splitIdentifierList(fkMatch.groupValues.getOrElse(4) { "" })
                 foreignKeys.add(ForeignKey(fkColumns, refTable, refColumns, constraintName))
-            } else if (upperPart.startsWith("CONSTRAINT") || upperPart.startsWith("UNIQUE") || upperPart.startsWith("CHECK")) {
-                // Skip other constraints
+            } else if (NON_COLUMN_DEFINITION_PATTERN.containsMatchIn(trimmedPart)) {
+                // Skip other constraints and indexes
             } else {
                 // Parse as column definition
                 parseColumnDefinition(trimmedPart)?.let { column ->

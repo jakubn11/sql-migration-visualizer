@@ -350,6 +350,78 @@ class SqlParserTest {
         assertEquals(listOf("tags"), timeline.last().tables.keys.toList())
     }
 
+    @Test
+    fun `columns whose names start with a constraint keyword are kept in CREATE TABLE`() {
+        val table = createTable(
+            """
+            CREATE TABLE bookings (
+              id INTEGER PRIMARY KEY,
+              checksum TEXT NOT NULL,
+              check_in DATE,
+              unique_id TEXT,
+              constraint_type TEXT,
+              key TEXT,
+              index_position INTEGER
+            )
+            """.trimIndent()
+        )
+
+        assertEquals(
+            listOf("id", "checksum", "check_in", "unique_id", "constraint_type", "key", "index_position"),
+            table.columns.map { it.name }
+        )
+        assertFalse(table.columns.first { it.name == "checksum" }.nullable)
+    }
+
+    @Test
+    fun `table constraints in CREATE TABLE are not read as columns`() {
+        val table = createTable(
+            """
+            CREATE TABLE bookings (
+              id INTEGER,
+              room INTEGER,
+              nights INTEGER,
+              UNIQUE (id, room),
+              unique(room),
+              CHECK (nights > 0),
+              check(nights < 100),
+              CONSTRAINT bookings_room_positive CHECK (room > 0)
+            )
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("id", "room", "nights"), table.columns.map { it.name })
+    }
+
+    @Test
+    fun `MySQL index lines in CREATE TABLE are not read as columns`() {
+        val table = createTable(
+            """
+            CREATE TABLE `users` (
+              `id` INT NOT NULL,
+              `email` VARCHAR(255),
+              `name` VARCHAR(100),
+              `key` VARCHAR(10),
+              PRIMARY KEY (`id`),
+              KEY `idx_email` (`email`),
+              INDEX idx_name (name),
+              KEY idx_both(email, name),
+              INDEX `idx_prefix`(`name`(10)),
+              UNIQUE KEY `uk_email` (`email`),
+              FULLTEXT KEY `ft_name` (`name`),
+              KEY `idx_hash` USING HASH (`email`)
+            )
+            """.trimIndent()
+        )
+
+        assertEquals(listOf("id", "email", "name", "key"), table.columns.map { it.name })
+        assertEquals("VARCHAR(10)", table.columns.first { it.name == "key" }.type)
+        assertEquals(listOf("id"), table.primaryKey)
+    }
+
+    private fun createTable(statement: String): TableSchema =
+        parser.buildSchemaTimeline(listOf(statement), emptyList()).single().tables.values.single()
+
     private fun applyToUsers(vararg statements: String): TableSchema {
         val migration = MigrationFile(
             version = MigrationVersion.of(1), filePath = "/tmp/1.sql", fileName = "1.sql", rawContent = "",
