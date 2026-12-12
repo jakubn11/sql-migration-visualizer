@@ -72,6 +72,7 @@ class JcefBridge(
     private var validationResult: ValidationResult = ValidationResult(true, emptyList(), "Not yet validated")
     private var pendingSuggestion: PendingMigrationSuggestion = PendingMigrationSuggestion()
     private var settingsState: VisualizerSettings.State = VisualizerSettings.State()
+    @Volatile private var darkTheme: Boolean? = null
 
     init {
         setupQueryHandlers()
@@ -396,6 +397,9 @@ class JcefBridge(
                     val bridgeJs = buildBridgeFunctions()
                     cefBrowser?.executeJavaScript(bridgeJs, "bridge://init", 0)
 
+                    // A theme pushed before the page finished loading was set on the
+                    // document this one replaced; the page itself starts out dark.
+                    darkTheme?.let(::pushTheme)
                     pushSchemaData(this@JcefBridge.schemaVersions)
                     pushValidationData(this@JcefBridge.validationResult)
                     pushSettings(this@JcefBridge.settingsState)
@@ -547,6 +551,7 @@ class JcefBridge(
      * Push theme (dark/light) to the JavaScript layer.
      */
     fun pushTheme(isDark: Boolean) {
+        darkTheme = isDark
         val theme = if (isDark) "dark" else "light"
         executeJavaScript(
             "document.documentElement.setAttribute('data-theme', '$theme'); " +

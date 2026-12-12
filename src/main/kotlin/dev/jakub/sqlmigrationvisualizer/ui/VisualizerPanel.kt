@@ -14,6 +14,7 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.ModalityState
 import com.intellij.openapi.application.ReadAction
+import com.intellij.openapi.editor.colors.EditorColorsListener
 import com.intellij.openapi.editor.colors.EditorColorsManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.Disposer
@@ -21,7 +22,6 @@ import com.intellij.openapi.util.ThrowableComputable
 import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
-import com.intellij.ide.ui.LafManager
 import com.intellij.ide.ui.LafManagerListener
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.ui.jcef.JBCefBrowserBase
@@ -83,10 +83,18 @@ class VisualizerPanel(
         // Initial data scan
         refreshData()
 
-        // Listen for IDE theme changes
-        project.messageBus.connect(this).subscribe(
+        // Both topics are published on the application bus, and LafManagerListener.TOPIC
+        // isn't broadcast to project buses: a subscription on project.messageBus never fires.
+        // The editor scheme is listened to as well because it is what decides dark or light
+        // here, and it can change without the IDE theme changing.
+        val applicationBus = ApplicationManager.getApplication().messageBus.connect(this)
+        applicationBus.subscribe(
             LafManagerListener.TOPIC,
             LafManagerListener { bridge.pushTheme(isIdeUsingDarkTheme()) }
+        )
+        applicationBus.subscribe(
+            EditorColorsManager.TOPIC,
+            EditorColorsListener { bridge.pushTheme(isIdeUsingDarkTheme()) }
         )
         project.messageBus.connect(this).subscribe(
             VirtualFileManager.VFS_CHANGES,
