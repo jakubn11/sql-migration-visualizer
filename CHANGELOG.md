@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `bump-version.sh` cuts a release the way AGENTS.md describes it. It refuses to start on a working tree with uncommitted changes or when `[Unreleased]` has no entries, moves those entries under `## [x.y.z] - <date>` (it used to insert an empty section and leave them behind), sets `pluginVersion`, runs `test`, `buildPlugin` and `verifyPlugin`, and only then commits `Release x.y.z` and creates the annotated tag. It no longer pushes: it prints the `git push` and `gh release create` commands instead, and puts both files back if a check fails
+
 ### Fixed
 
 - Columns whose names start with `check`, `unique` or `constraint` are no longer dropped from `CREATE TABLE`. `checksum TEXT`, `check_in DATE`, `unique_id TEXT` and `constraint_type TEXT` were taken for table constraints and left out of the table, so they were missing from the timeline, the diff and the ER diagram. MySQL's index lines inside `CREATE TABLE` — `KEY idx (col)`, `INDEX idx (col)`, `FULLTEXT KEY …` — are no longer read as a column called `KEY` or `INDEX`

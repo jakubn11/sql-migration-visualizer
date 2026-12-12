@@ -226,7 +226,7 @@ Do not add `Co-Authored-By:` trailers to git commits.
 ## Before Every Commit
 
 1. **Update `CHANGELOG.md`** — add an entry under `## [Unreleased]` with a short summary of what changed.
-2. **Leave `pluginVersion` alone.** It changes only in the `Release x.y.z` commit, which bumps it in `gradle.properties` and turns `[Unreleased]` into `## [x.y.z] - <date>`, leaving an empty `[Unreleased]` above it. Pick the number by what has landed since the last release:
+2. **Leave `pluginVersion` alone.** It changes only in the `Release x.y.z` commit, which bumps it in `gradle.properties` and turns `[Unreleased]` into `## [x.y.z] - <date>`, leaving an empty `[Unreleased]` above it. `./bump-version.sh x.y.z` makes that commit: it refuses on a dirty tree or an empty `[Unreleased]`, runs `test`, `buildPlugin` and `verifyPlugin`, commits, creates the annotated tag `vx.y.z`, and stops — it prints the push and `gh release create` commands and runs neither. Pick the number by what has landed since the last release:
 
    | Change | Bump | Example |
    |--------|------|---------|
