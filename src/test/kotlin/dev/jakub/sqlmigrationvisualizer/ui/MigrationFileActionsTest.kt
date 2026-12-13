@@ -27,7 +27,7 @@ class MigrationFileActionsTest : BasePlatformTestCase() {
 
         renumber(up, 3)
 
-        assertEquals(listOf("000002_b.up.sql", "3_a.down.sql", "3_a.up.sql"), names())
+        assertEquals(listOf("000002_b.up.sql", "000003_a.down.sql", "000003_a.up.sql"), names())
 
         undo()
 
@@ -37,21 +37,30 @@ class MigrationFileActionsTest : BasePlatformTestCase() {
     fun `test renumber refuses and renames nothing when the new up name is taken`() {
         val up = file("000002_a.up.sql")
         file("000002_a.down.sql")
-        file("3_a.up.sql")
+        file("000003_a.up.sql")
 
         assertRefused { renumber(up, 3) }
 
-        assertEquals(listOf("000002_a.down.sql", "000002_a.up.sql", "3_a.up.sql"), names())
+        assertEquals(listOf("000002_a.down.sql", "000002_a.up.sql", "000003_a.up.sql"), names())
     }
 
     fun `test renumber refuses and renames nothing when the new down name is taken`() {
         val up = file("000002_a.up.sql")
         file("000002_a.down.sql")
-        file("3_a.down.sql")
+        file("000003_a.down.sql")
 
         assertRefused { renumber(up, 3) }
 
-        assertEquals(listOf("000002_a.down.sql", "000002_a.up.sql", "3_a.down.sql"), names())
+        assertEquals(listOf("000002_a.down.sql", "000002_a.up.sql", "000003_a.down.sql"), names())
+    }
+
+    fun `test renumber leaves an unpadded up script and its down script unpadded`() {
+        val up = file("2_a.up.sql")
+        file("2_a.down.sql")
+
+        renumber(up, 10)
+
+        assertEquals(listOf("10_a.down.sql", "10_a.up.sql"), names())
     }
 
     fun `test delete takes the down script with the up script and one undo brings both back`() {

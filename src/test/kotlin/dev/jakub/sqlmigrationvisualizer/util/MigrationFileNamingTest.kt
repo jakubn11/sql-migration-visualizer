@@ -72,8 +72,37 @@ class MigrationFileNamingTest {
         assertEquals("3_x.DOWN.SQM", MigrationFileNaming.downTwinName("3_x.UP.SQM"))
         assertEquals(null, MigrationFileNaming.downTwinName("3_add_users.sql"))
         assertEquals(null, MigrationFileNaming.downTwinName("V3__setup.sql"))
-        assertEquals("7_add_email.up.sql", MigrationFileNaming.renumberFileName("000002_add_email.up.sql", MigrationVersion.of(7)))
-        assertEquals("7_add_email.down.sql", MigrationFileNaming.renumberFileName("000002_add_email.down.sql", MigrationVersion.of(7)))
+        assertEquals("000007_add_email.up.sql", MigrationFileNaming.renumberFileName("000002_add_email.up.sql", MigrationVersion.of(7)))
+        assertEquals("000007_add_email.down.sql", MigrationFileNaming.renumberFileName("000002_add_email.down.sql", MigrationVersion.of(7)))
+    }
+
+    @Test
+    fun `renumber keeps a zero-padded version's width`() {
+        assertEquals("000003_a.up.sql", MigrationFileNaming.renumberFileName("000002_a.up.sql", MigrationVersion.of(3)))
+        assertEquals("0006__x.sql", MigrationFileNaming.renumberFileName("0005__x.sql", MigrationVersion.of(6)))
+        assertEquals("0100_x.sql", MigrationFileNaming.renumberFileName("0099_x.sql", MigrationVersion.of(100)))
+        assertEquals("0004.sql", MigrationFileNaming.renumberFileName("0003.sql", MigrationVersion.of(4)))
+        assertEquals("V0006__x.sql", MigrationFileNaming.renumberFileName("V0005__x.sql", MigrationVersion.of(6)))
+    }
+
+    @Test
+    fun `renumber takes more digits when the new version is wider than the padding`() {
+        assertEquals("1000_x.sql", MigrationFileNaming.renumberFileName("0099_x.sql", MigrationVersion.of(1000)))
+        assertEquals("V123__x.sql", MigrationFileNaming.renumberFileName("V01__x.sql", MigrationVersion.of(123)))
+    }
+
+    @Test
+    fun `renumber leaves an unpadded version unpadded`() {
+        assertEquals("3_a.sql", MigrationFileNaming.renumberFileName("2_a.sql", MigrationVersion.of(3)))
+        assertEquals("100_a.sql", MigrationFileNaming.renumberFileName("10_a.sql", MigrationVersion.of(100)))
+        assertEquals("1_init.sql", MigrationFileNaming.renumberFileName("0_init.sql", MigrationVersion.of(1)))
+    }
+
+    @Test
+    fun `renumber writes a multi-part Flyway version or a dotted new version unpadded`() {
+        assertEquals("V2__x.sql", MigrationFileNaming.renumberFileName("V01.1__x.sql", MigrationVersion.of(2)))
+        assertEquals("V2__x.sql", MigrationFileNaming.renumberFileName("V01_1__x.sql", MigrationVersion.of(2)))
+        assertEquals("V1.2__x.sql", MigrationFileNaming.renumberFileName("V0001__x.sql", MigrationVersion.parse("1.2")!!))
     }
 
     @Test

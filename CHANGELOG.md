@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Renumbering a migration keeps its zero padding.** The duplicate-version quick fix dropped it, so `000002_a.up.sql` became `3_a.up.sql` and `0005__x.sql` became `6__x.sql`, out of line with every other file in the folder. A zero-padded version now keeps its width (`000002` → `000003`, `0099` → `0100`), taking more digits only when the new number needs them; the `.down.sql` twin gets the same name. An unpadded version stays unpadded, and a dotted or underscored Flyway version (`V1.1__`, `V1_1__`) is written as before.
+
 ## [1.6.8] - 2026-12-13
 
 ### Fixed

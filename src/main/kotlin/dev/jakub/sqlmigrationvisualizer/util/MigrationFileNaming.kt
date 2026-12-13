@@ -57,20 +57,40 @@ internal object MigrationFileNaming {
      *   123_foo.sql      → newVersion_foo.sql
      *   V123__foo.sql    → Vnewversion__foo.sql  (also V1.2__ and V1_2__)
      *
+     * A zero-padded version keeps its width (`000002_a.up.sql` → `000003_a.up.sql`,
+     * `V0099__x.sql` → `V0100__x.sql`); a new version too wide for it just takes more
+     * digits. Only a single-part version is padded, and only to a single-part new version:
+     * a dotted or underscored Flyway version (`V01.1__`, `V1_1__`) is written unpadded,
+     * as before. An unpadded version stays unpadded.
+     *
      * Returns null if the original name doesn't match any recognised pattern,
      * so the caller can decide how to recover.
      */
     fun renumberFileName(originalName: String, newVersion: MigrationVersion): String? {
         val flyway = Regex("""^([Vv])(\d+(?:[._]\d+)*)(__.+)$""").matchEntire(originalName)
         if (flyway != null) {
-            return "${flyway.groupValues[1]}$newVersion${flyway.groupValues[3]}"
+            val (prefix, oldVersion, suffix) = flyway.destructured
+            return "$prefix${versionText(newVersion, oldVersion)}$suffix"
         }
         val numericPrefix = Regex("""^(\d+)([._\-].*)?$""").matchEntire(originalName)
         if (numericPrefix != null) {
-            val suffix = numericPrefix.groupValues[2]
-            return if (suffix.isEmpty()) "$newVersion" else "$newVersion$suffix"
+            val (oldVersion, suffix) = numericPrefix.destructured
+            return "${versionText(newVersion, oldVersion)}$suffix"
         }
         return null
+    }
+
+    /**
+     * [newVersion] as written in place of [oldVersionText]: zero-padded to its width when
+     * that is a single zero-padded number (`0005`) and [newVersion] is whole.
+     */
+    private fun versionText(newVersion: MigrationVersion, oldVersionText: String): String {
+        val padded = oldVersionText.length > 1 && oldVersionText.startsWith('0') && oldVersionText.all { it.isDigit() }
+        return if (padded && newVersion.isSinglePart) {
+            newVersion.toString().padStart(oldVersionText.length, '0')
+        } else {
+            newVersion.toString()
+        }
     }
 
     /**
