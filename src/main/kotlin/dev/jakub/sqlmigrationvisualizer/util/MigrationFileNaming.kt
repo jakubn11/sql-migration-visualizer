@@ -74,6 +74,18 @@ internal object MigrationFileNaming {
     }
 
     /**
+     * The golang-migrate down script paired with [upFileName] (`000002_x.up.sql` →
+     * `000002_x.down.sql`), or null when the name isn't an up script. Renumbering an up
+     * script renames its down script with it, so the pair keeps sharing one version.
+     */
+    fun downTwinName(upFileName: String): String? {
+        val match = Regex("""^(.+)\.(up)\.(sqm|sql)$""", RegexOption.IGNORE_CASE).matchEntire(upFileName) ?: return null
+        val (stem, up, extension) = match.destructured
+        val down = if (up == up.uppercase()) "DOWN" else "down"
+        return "$stem.$down.$extension"
+    }
+
+    /**
      * The next whole version after every used one: the highest version's first
      * part plus one (`12` → `13`, `1.2` → `2`). Returns 1 for an empty collection.
      */

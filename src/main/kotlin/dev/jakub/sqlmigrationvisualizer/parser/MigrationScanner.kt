@@ -39,10 +39,19 @@ class MigrationScanner(
         // baseline schema files would fold an undo's DROP TABLE into version 0.
         private val otherFlywayFilePattern =
             Regex("""^(?:R|[UB]\d+(?:[._]\d+)*)__.+\.(sqm|sql)$""", RegexOption.IGNORE_CASE)
+        // golang-migrate's down scripts (`000002_x.down.sql`). Read as steps, their DROPs
+        // ran after the matching `.up.sql`, which also showed up as a duplicate version.
+        private val downMigrationFilePattern = Regex("""^.+\.down\.(sqm|sql)$""", RegexOption.IGNORE_CASE)
+        // goose (`-- +goose Up` / `-- +goose Down`) and dbmate (`-- migrate:up` /
+        // `-- migrate:down`) keep both directions in one file, each marker on a comment line.
+        private val upMarker =
+            Regex("""^[ \t]*--[ \t]*(?:\+goose[ \t]+up|migrate:up)(?:[ \t].*)?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+        private val downMarker =
+            Regex("""^[ \t]*--[ \t]*(?:\+goose[ \t]+down|migrate:down)(?:[ \t].*)?$""", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
         private val schemaExtensions = setOf("sq", "sql", "ddl")
 
         internal fun parseMigrationVersion(fileName: String): MigrationVersion? =
-            migrationPatterns.firstNotNullOfOrNull { pattern ->
+            if (isNonTimelineFileName(fileName)) null else migrationPatterns.firstNotNullOfOrNull { pattern ->
                 pattern.matchEntire(fileName)?.groupValues?.getOrNull(1)?.let(MigrationVersion::parse)
             }
 
@@ -52,8 +61,39 @@ class MigrationScanner(
         internal fun isSchemaFileName(fileName: String): Boolean {
             val extension = fileName.substringAfterLast('.', "").lowercase()
             return extension in schemaExtensions && !isMigrationFileName(fileName) &&
-                !otherFlywayFilePattern.matches(fileName)
+                !isNonTimelineFileName(fileName)
         }
+
+        /** Migration-tool files that are neither timeline steps nor schema files. */
+        private fun isNonTimelineFileName(fileName: String): Boolean =
+            otherFlywayFilePattern.matches(fileName) || downMigrationFilePattern.matches(fileName)
+
+        /**
+         * The part of a migration file that moves the schema forward: everything before a
+         * goose or dbmate down marker, and after the up marker when there is one.
+         */
+        internal fun upSection(content: String): String {
+            val start = upMarker.find(content)?.range?.last?.plus(1) ?: 0
+            val end = downMarker.find(content, start)?.range?.first ?: content.length
+            return content.substring(start, end)
+        }
+
+        /** [fileName] as a timeline step, or null when it isn't one. */
+        internal fun migrationFileOf(filePath: String, fileName: String, content: String, editable: Boolean): MigrationFile? {
+            val version = parseMigrationVersion(fileName) ?: return null
+            return MigrationFile(
+                version = version,
+                filePath = filePath,
+                fileName = fileName,
+                statements = parseStatements(upSection(content)),
+                rawContent = content,
+                editable = editable
+            )
+        }
+
+        /** Timeline order: by version, and equal versions by file name, then path, so a folder walk's order never shows. */
+        internal val timelineOrder: Comparator<MigrationFile> =
+            compareBy<MigrationFile> { it.version }.thenBy { it.fileName }.thenBy { it.filePath }
 
         // Build output, dependencies, and hidden directories such as .git, .gradle and .idea.
         internal fun isSkippedDirectoryName(name: String): Boolean =
@@ -343,7 +383,7 @@ class MigrationScanner(
 
     /**
      * Scan the entire project for versioned migration files.
-     * Returns them sorted by version number.
+     * Returns them in [timelineOrder].
      */
     fun scanMigrations(): List<MigrationFile> {
         val migrationFiles = mutableListOf<MigrationFile>()
@@ -352,7 +392,7 @@ class MigrationScanner(
             val dir = LocalFileSystem.getInstance().findFileByPath(path)?.takeIf { it.isDirectory } ?: continue
             collectMigrations(dir, migrationFiles, editable = isWithinProject(project.basePath, dir.path))
         }
-        return migrationFiles.distinctBy { it.filePath }.sortedBy { it.version }
+        return migrationFiles.distinctBy { it.filePath }.sortedWith(timelineOrder)
     }
 
     /**
@@ -365,20 +405,9 @@ class MigrationScanner(
             override fun visitFile(file: VirtualFile): Boolean {
                 if (file.isDirectory) return file == root || !isSkippedDirectoryName(file.name)
 
-                val version = parseMigrationVersion(file.name)
-                if (version != null) {
+                if (isMigrationFileName(file.name)) {
                     val content = decodeFileContent(file.contentsToByteArray())
-                    val statements = parseStatements(content)
-                    migrationFiles.add(
-                        MigrationFile(
-                            version = version,
-                            filePath = file.path,
-                            fileName = file.name,
-                            statements = statements,
-                            rawContent = content,
-                            editable = editable
-                        )
-                    )
+                    migrationFileOf(file.path, file.name, content, editable)?.let(migrationFiles::add)
                 }
                 return true
             }

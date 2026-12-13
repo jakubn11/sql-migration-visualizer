@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **golang-migrate's down scripts are no longer replayed.** `000002_x.down.sql` was read as a step of the timeline, so its `DROP`s undid the `000002_x.up.sql` before it, and the pair was flagged as a duplicate version. `*.down.sql` / `*.down.sqm` files are now skipped, like Flyway's undo scripts. Renumbering an `.up.sql` from the duplicate-version quick fix renames its `.down.sql` with it, in the same undoable command.
+- **goose and dbmate migrations stop at their down section.** Both keep the down migration in the same file (`-- +goose Down`, `-- migrate:down`), and its `DROP`s ran right after the up section. Only the up section is applied now: what follows the up marker (`-- +goose Up`, `-- migrate:up`) when there is one, up to the down marker. The markers are matched in any letter case, on a comment line of their own. The panel still shows the whole file.
+- **Migrations with the same version keep one order.** Two files with one version came out in the order the folders happened to be walked, which could change between scans. They are now ordered by file name, then path.
+
 ## [1.6.6] - 2026-12-13
 
 ### Fixed

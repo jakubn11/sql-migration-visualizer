@@ -303,10 +303,17 @@ class JcefBridge(
                             val newName = MigrationFileNaming.renumberFileName(virtualFile.name, newVersion)
                                 ?: throw IllegalStateException("Unrecognised migration file name: ${virtualFile.name}")
                             val parent = virtualFile.parent
-                            if (parent?.findChild(newName) != null) {
-                                throw IllegalStateException("A file named '$newName' already exists in this directory.")
+                            val downTwin = MigrationFileNaming.downTwinName(virtualFile.name)?.let { twinName ->
+                                parent?.children?.firstOrNull { !it.isDirectory && it.name.equals(twinName, ignoreCase = true) }
+                            }
+                            val newTwinName = downTwin?.let { MigrationFileNaming.renumberFileName(it.name, newVersion) }
+                            for (name in listOfNotNull(newName, newTwinName)) {
+                                if (parent?.findChild(name) != null) {
+                                    throw IllegalStateException("A file named '$name' already exists in this directory.")
+                                }
                             }
                             virtualFile.rename(this@JcefBridge, newName)
+                            if (downTwin != null && newTwinName != null) downTwin.rename(this@JcefBridge, newTwinName)
                             parent?.refresh(false, true)
                         }
                         onRefreshRequested?.invoke()

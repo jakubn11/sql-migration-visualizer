@@ -2,6 +2,8 @@ package dev.jakub.sqlmigrationvisualizer.parser
 
 import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
+import dev.jakub.sqlmigrationvisualizer.model.ValidationIssueCode
+import dev.jakub.sqlmigrationvisualizer.validator.MigrationValidator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -44,6 +46,102 @@ class MigrationScannerPatternTest {
         }
         assertTrue(MigrationScanner.isSchemaFileName("Reports.sql"))
     }
+
+    @Test
+    fun `golang-migrate down scripts are neither migrations nor schema files`() {
+        assertEquals(MigrationVersion.of(2), MigrationScanner.parseMigrationVersion("000002_add_email.up.sql"))
+        for (name in listOf("000002_add_email.down.sql", "20240115103045_create_users.down.sqm", "3_x.DOWN.SQL")) {
+            assertFalse(MigrationScanner.isMigrationFileName(name), name)
+            assertFalse(MigrationScanner.isSchemaFileName(name), name)
+        }
+    }
+
+    @Test
+    fun `a golang-migrate folder replays only the up scripts, without duplicate versions`() {
+        val files = scanned(
+            "000001_create_users.down.sql" to "DROP TABLE users;",
+            "000001_create_users.up.sql" to "CREATE TABLE users (id INTEGER PRIMARY KEY);",
+            "000002_add_email.up.sql" to "ALTER TABLE users ADD COLUMN email TEXT;",
+            "000002_add_email.down.sql" to "ALTER TABLE users DROP COLUMN email;"
+        )
+
+        assertEquals(listOf("000001_create_users.up.sql", "000002_add_email.up.sql"), files.map { it.fileName })
+        val timeline = SqlParser().buildSchemaTimeline(emptyList(), files)
+        assertEquals(listOf("id", "email"), timeline.last().tables.getValue("users").columns.map { it.name })
+        val issues = MigrationValidator().validate(files, timeline).issues
+        assertTrue(issues.none { it.code == ValidationIssueCode.DUPLICATE_VERSION }, issues.toString())
+    }
+
+    @Test
+    fun `only the up section of a goose migration is applied`() {
+        val content = """
+            -- Created by goose; this line comes before the Up marker
+            DROP TABLE users;
+
+            -- +goose Up
+            -- +goose StatementBegin
+            CREATE TABLE users (id INTEGER PRIMARY KEY, note TEXT DEFAULT '-- +goose Down');
+            -- +goose StatementEnd
+
+            -- +GOOSE DOWN
+            -- +goose StatementBegin
+            DROP TABLE users;
+            -- +goose StatementEnd
+        """.trimIndent()
+
+        val files = scanned("20240115103045_create_users.sql" to content)
+
+        assertEquals(1, files.single().statements.size)
+        assertTrue(files.single().statements.single().startsWith("CREATE TABLE users"))
+        assertEquals(content, files.single().rawContent)
+        assertEquals(listOf("users"), SqlParser().buildSchemaTimeline(emptyList(), files).last().tables.keys.toList())
+    }
+
+    @Test
+    fun `only the up section of a dbmate migration is applied`() {
+        val content = "-- migrate:up transaction:false\r\n" +
+            "CREATE TABLE users (id INTEGER PRIMARY KEY);\r\n" +
+            "ALTER TABLE users ADD COLUMN email TEXT;\r\n\r\n" +
+            "  -- Migrate:Down\r\n" +
+            "ALTER TABLE users DROP COLUMN email;\r\n" +
+            "DROP TABLE users;\r\n"
+
+        val files = scanned("20240115103045_create_users.sql" to content)
+
+        assertEquals(2, files.single().statements.size)
+        assertEquals(
+            listOf("id", "email"),
+            SqlParser().buildSchemaTimeline(emptyList(), files).last().tables.getValue("users").columns.map { it.name }
+        )
+    }
+
+    @Test
+    fun `a down marker needs a comment line of its own`() {
+        val content = "CREATE TABLE users (id INTEGER); -- +goose Down\n-- migrate:downgrade notes\nALTER TABLE users ADD COLUMN email TEXT;"
+
+        assertEquals(content, MigrationScanner.upSection(content))
+        assertEquals("CREATE TABLE users (id INTEGER);\n", MigrationScanner.upSection("CREATE TABLE users (id INTEGER);\n-- +goose down\nDROP TABLE users;"))
+    }
+
+    @Test
+    fun `migrations with one version keep a fixed order whatever order the folders were walked in`() {
+        fun file(path: String) = MigrationFile(
+            version = MigrationVersion.of(2), filePath = path, fileName = path.substringAfterLast('/'),
+            statements = emptyList(), rawContent = ""
+        )
+        val walked = listOf(
+            file("/p/b/2_b.sql"), file("/p/z/2_a.sql"), file("/p/a/2_b.sql"),
+            MigrationFile(MigrationVersion.of(1), "/p/z/1.sql", "1.sql", emptyList(), "")
+        )
+        val expected = listOf("/p/z/1.sql", "/p/z/2_a.sql", "/p/a/2_b.sql", "/p/b/2_b.sql")
+
+        assertEquals(expected, walked.sortedWith(MigrationScanner.timelineOrder).map { it.filePath })
+        assertEquals(expected, walked.reversed().sortedWith(MigrationScanner.timelineOrder).map { it.filePath })
+    }
+
+    private fun scanned(vararg files: Pair<String, String>): List<MigrationFile> =
+        files.mapNotNull { (name, content) -> MigrationScanner.migrationFileOf("/db/$name", name, content, editable = true) }
+            .sortedWith(MigrationScanner.timelineOrder)
 
     @Test
     fun `does not treat plain schema files as migrations`() {

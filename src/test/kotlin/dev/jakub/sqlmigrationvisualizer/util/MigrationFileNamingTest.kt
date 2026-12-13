@@ -67,6 +67,16 @@ class MigrationFileNamingTest {
     }
 
     @Test
+    fun `renumbering a golang-migrate up script renames its down script to the same version`() {
+        assertEquals("000002_add_email.down.sql", MigrationFileNaming.downTwinName("000002_add_email.up.sql"))
+        assertEquals("3_x.DOWN.SQM", MigrationFileNaming.downTwinName("3_x.UP.SQM"))
+        assertEquals(null, MigrationFileNaming.downTwinName("3_add_users.sql"))
+        assertEquals(null, MigrationFileNaming.downTwinName("V3__setup.sql"))
+        assertEquals("7_add_email.up.sql", MigrationFileNaming.renumberFileName("000002_add_email.up.sql", MigrationVersion.of(7)))
+        assertEquals("7_add_email.down.sql", MigrationFileNaming.renumberFileName("000002_add_email.down.sql", MigrationVersion.of(7)))
+    }
+
+    @Test
     fun `renumber handles plain numeric file names`() {
         assertEquals("9.sql", MigrationFileNaming.renumberFileName("3.sql", MigrationVersion.of(9)))
     }

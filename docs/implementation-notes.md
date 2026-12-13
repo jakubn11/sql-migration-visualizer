@@ -34,8 +34,13 @@ Moved here word for word from AGENTS.md (2026-11-28).
 - `1.sql`, `2.sqm`
 - `12_add_users.sql`, `20240115103045_create_users.sql`
 - `V3__create_orders.sql`, `V1.1__x.sql`, `V1_1__x.sql`, `V202401151030__x.sql` (Flyway)
+- `000002_x.up.sql` (golang-migrate), and goose / dbmate files under the `{version}_{name}` pattern
 
-Flyway's `R__`, `U<v>__` and `B<v>__` files are neither migrations nor schema files (`MigrationScanner.otherFlywayFilePattern`); without that exclusion `isSchemaFileName` would fold them into version 0.
+Flyway's `R__`, `U<v>__` and `B<v>__` files are neither migrations nor schema files (`MigrationScanner.otherFlywayFilePattern`); without that exclusion `isSchemaFileName` would fold them into version 0. golang-migrate's `*.down.sql` / `*.down.sqm` are skipped the same way (`downMigrationFilePattern`, both behind `isNonTimelineFileName`); the `.up.sql` twin is an ordinary `{version}_{name}` migration. `JcefBridge`'s renumber renames the twin with it (`MigrationFileNaming.downTwinName`), so the pair keeps one version.
+
+goose and dbmate keep the down migration in the same file. `MigrationScanner.upSection` cuts it before `parseStatements` (which drops comments, markers included): after the first up marker (`-- +goose Up`, `-- migrate:up`) if there is one, up to the next down marker (`-- +goose Down`, `-- migrate:down`). A marker counts only as a whole comment line, any letter case, trailing options allowed (`-- migrate:up transaction:false`). `statements` is the cut; `rawContent` stays the whole file, since the panel shows and edits the file.
+
+`scanMigrations` returns `MigrationScanner.timelineOrder`: version, then file name, then path, so equal versions never come out in folder-walk order.
 
 Versions are `MigrationVersion`, never `Int`: BigInteger parts, canonical with trailing zero parts dropped (`1.0` == `1`, as Flyway treats them), compared part by part. It serialises as a JSON **string** so a 14-digit timestamp isn't rounded by JavaScript; the web UI compares versions with `window.MigrationVersions` (top of `app.js`), which mirrors the Kotlin rules with `BigInt`. The next free version is always whole (first part + 1) so it fits every file name pattern; a dotted version only survives `V{version}__{name}`, which both `create-migration.js` validation and `JcefBridge.createMigration` enforce.
 
