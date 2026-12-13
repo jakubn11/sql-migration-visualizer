@@ -17,7 +17,7 @@ dev.jakub.sqlmigrationvisualizer/
 ├── services/         ProjectSchemaSnapshotService, VisualizerPanelManager
 ├── settings/         VisualizerSettings, VisualizerConfigurable
 ├── startup/          SchemaChangePromptStartupActivity
-├── ui/               VisualizerPanel (JCEF host), JcefBridge (JS↔Kotlin)
+├── ui/               VisualizerPanel (JCEF host), JcefBridge (JS↔Kotlin), MigrationFileActions (delete, renumber)
 ├── util/             MigrationDirectoryDetector, MigrationFileNaming
 ├── validator/        MigrationValidator
 └── watcher/          SchemaChangePromptService, SchemaChangePromptStateCalculator
@@ -36,7 +36,7 @@ Moved here word for word from AGENTS.md (2026-11-28).
 - `V3__create_orders.sql`, `V1.1__x.sql`, `V1_1__x.sql`, `V202401151030__x.sql` (Flyway)
 - `000002_x.up.sql` (golang-migrate), and goose / dbmate files under the `{version}_{name}` pattern
 
-Flyway's `R__`, `U<v>__` and `B<v>__` files are neither migrations nor schema files (`MigrationScanner.otherFlywayFilePattern`); without that exclusion `isSchemaFileName` would fold them into version 0. golang-migrate's `*.down.sql` / `*.down.sqm` are skipped the same way (`downMigrationFilePattern`, both behind `isNonTimelineFileName`); the `.up.sql` twin is an ordinary `{version}_{name}` migration. `JcefBridge`'s renumber renames the twin with it (`MigrationFileNaming.downTwinName`), so the pair keeps one version.
+Flyway's `R__`, `U<v>__` and `B<v>__` files are neither migrations nor schema files (`MigrationScanner.otherFlywayFilePattern`); without that exclusion `isSchemaFileName` would fold them into version 0. golang-migrate's `*.down.sql` / `*.down.sqm` are skipped the same way (`downMigrationFilePattern`, both behind `isNonTimelineFileName`); the `.up.sql` twin is an ordinary `{version}_{name}` migration. The panel's renumber and delete (`ui/MigrationFileActions`, which `JcefBridge` calls inside its undoable command) take the down twin with the up script, in the same command, so one undo restores both. Renumber finds the twin by `MigrationFileNaming.downTwinName` ignoring case, and refuses, renaming nothing, if either new name is taken. Delete is stricter: only `MigrationScanner.downTwinOf`, the file in the same folder with exactly that name, is deleted. The scan puts its name in `MigrationFile.downTwinFileName`, which the delete confirmation shows. `MigrationFileActionsTest` runs both on real files under a `BasePlatformTestCase`, undo included.
 
 goose and dbmate keep the down migration in the same file. `MigrationScanner.upSection` cuts it before `parseStatements` (which drops comments, markers included): after the first up marker (`-- +goose Up`, `-- migrate:up`) if there is one, up to the next down marker (`-- +goose Down`, `-- migrate:down`). A marker counts only as a whole comment line, any letter case, trailing options allowed (`-- migrate:up transaction:false`). `statements` is the cut; `rawContent` stays the whole file, since the panel shows and edits the file.
 

@@ -3,6 +3,7 @@ package dev.jakub.sqlmigrationvisualizer.parser
 import dev.jakub.sqlmigrationvisualizer.model.BaselineSchemaFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationFile
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
+import dev.jakub.sqlmigrationvisualizer.util.MigrationFileNaming
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.SystemInfo
 import com.intellij.openapi.util.io.FileUtil
@@ -89,6 +90,15 @@ class MigrationScanner(
                 rawContent = content,
                 editable = editable
             )
+        }
+
+        /**
+         * The down script beside [upFile] named exactly as [MigrationFileNaming.downTwinName] gives it, if
+         * there is one. Deleting an up script from the panel deletes this file too, so nothing looser matches.
+         */
+        internal fun downTwinOf(upFile: VirtualFile): VirtualFile? {
+            val twinName = MigrationFileNaming.downTwinName(upFile.name) ?: return null
+            return upFile.parent?.children?.firstOrNull { !it.isDirectory && it.name == twinName }
         }
 
         /** Timeline order: by version, and equal versions by file name, then path, so a folder walk's order never shows. */
@@ -407,7 +417,9 @@ class MigrationScanner(
 
                 if (isMigrationFileName(file.name)) {
                     val content = decodeFileContent(file.contentsToByteArray())
-                    migrationFileOf(file.path, file.name, content, editable)?.let(migrationFiles::add)
+                    migrationFileOf(file.path, file.name, content, editable)
+                        ?.let { it.copy(downTwinFileName = downTwinOf(file)?.name) }
+                        ?.let(migrationFiles::add)
                 }
                 return true
             }

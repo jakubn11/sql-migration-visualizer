@@ -27,6 +27,13 @@ class TimelineUiContractTest {
     }
 
     @Test
+    fun `delete confirmation names the down script deleted with an up script`() {
+        val timelineJs = resourceText("/web/timeline.js")
+
+        assertContains(timelineJs, "' Also deletes ' + version.migrationFile.downTwinFileName + '.'")
+    }
+
+    @Test
     fun `timeline escapes file names and table names before writing markup`() {
         val timelineJs = resourceText("/web/timeline.js")
 

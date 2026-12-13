@@ -13,7 +13,7 @@ IntelliJ IDEA plugin (Kotlin 2.1.21, Java 17) that visualizes SQL migration hist
 
 There is no CI — don't add GitHub workflows. Run `test`, `buildPlugin` and `verifyPlugin` locally before a release — they are the gate.
 
-Tests use Kotlin Test (JUnit Platform). All tests are pure unit tests — no IDE runtime needed.
+Tests use Kotlin Test (JUnit Platform). They are pure unit tests — no IDE runtime needed — except `MigrationFileActionsTest`, a `BasePlatformTestCase` (JUnit 3, run by the vintage engine), since renaming, deleting and undoing need the IDE's file system and undo manager. Write new tests as plain unit tests unless they need the same.
 
 Typical test shape — no base class, inline factory helpers, backtick names:
 

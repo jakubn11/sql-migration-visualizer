@@ -13,11 +13,9 @@ import dev.jakub.sqlmigrationvisualizer.util.MigrationFileNaming
 import dev.jakub.sqlmigrationvisualizer.util.MigrationDirectoryDetector
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.WriteAction
-import com.intellij.openapi.command.WriteCommandAction
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
 import com.intellij.openapi.fileEditor.FileDocumentManager
-import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
@@ -272,9 +270,7 @@ class JcefBridge(
                         undoableCommand("Delete Migration ${File(filePath).name}") {
                             val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
                                 ?: throw IllegalStateException("Migration file not found: $filePath")
-                            FileEditorManager.getInstance(project).closeFile(virtualFile)
-                            virtualFile.delete(this@JcefBridge)
-                            virtualFile.parent?.refresh(false, true)
+                            MigrationFileActions.delete(project, virtualFile, this@JcefBridge)
                         }
                         onRefreshRequested?.invoke()
                     } catch (e: Exception) {
@@ -300,21 +296,7 @@ class JcefBridge(
                         undoableCommand("Renumber Migration ${File(filePath).name}") {
                             val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
                                 ?: throw IllegalStateException("Migration file not found: $filePath")
-                            val newName = MigrationFileNaming.renumberFileName(virtualFile.name, newVersion)
-                                ?: throw IllegalStateException("Unrecognised migration file name: ${virtualFile.name}")
-                            val parent = virtualFile.parent
-                            val downTwin = MigrationFileNaming.downTwinName(virtualFile.name)?.let { twinName ->
-                                parent?.children?.firstOrNull { !it.isDirectory && it.name.equals(twinName, ignoreCase = true) }
-                            }
-                            val newTwinName = downTwin?.let { MigrationFileNaming.renumberFileName(it.name, newVersion) }
-                            for (name in listOfNotNull(newName, newTwinName)) {
-                                if (parent?.findChild(name) != null) {
-                                    throw IllegalStateException("A file named '$name' already exists in this directory.")
-                                }
-                            }
-                            virtualFile.rename(this@JcefBridge, newName)
-                            if (downTwin != null && newTwinName != null) downTwin.rename(this@JcefBridge, newTwinName)
-                            parent?.refresh(false, true)
+                            MigrationFileActions.renumber(virtualFile, newVersion, this@JcefBridge)
                         }
                         onRefreshRequested?.invoke()
                     } catch (e: Exception) {
@@ -631,18 +613,8 @@ class JcefBridge(
         throw IllegalArgumentException("Path is outside the project: $path")
     }
 
-    /**
-     * Runs a panel action on project files as a named, project-wide undoable command, so
-     * Edit | Undo (⌘Z) takes it back from anywhere in the IDE, not only from the file's
-     * editor: a deleted migration comes back, a renumbered one gets its name back, a
-     * save is reverted. A plain write action records nothing to undo.
-     */
-    private fun undoableCommand(name: String, action: () -> Unit) {
-        WriteCommandAction.writeCommandAction(project)
-            .withName(name)
-            .withGlobalUndo()
-            .run<Throwable> { action() }
-    }
+    private fun undoableCommand(name: String, action: () -> Unit) =
+        MigrationFileActions.undoableCommand(project, name, action)
 
     /**
      * Writes through the file's document rather than straight to disk, which is what

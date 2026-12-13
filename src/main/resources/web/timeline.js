@@ -165,7 +165,9 @@
                     if (window.AppUi && window.AppUi.confirm) {
                         window.AppUi.confirm({
                             title: 'Delete Migration File?',
-                            message: version.migrationFile.fileName + ' will be removed from the project. This action cannot be undone from the visualizer.',
+                            message: version.migrationFile.fileName + ' will be removed from the project.' +
+                                (version.migrationFile.downTwinFileName ? ' Also deletes ' + version.migrationFile.downTwinFileName + '.' : '') +
+                                ' Edit \u2192 Undo in the IDE brings it back.',
                             confirmLabel: 'Delete migration',
                             tone: 'danger',
                             onConfirm: function() {

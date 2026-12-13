@@ -86,7 +86,7 @@ Recognised file naming patterns:
 | goose | `20240115103045_create_users.sql` with `-- +goose Up` / `-- +goose Down` |
 | dbmate | `20240115103045_create_users.sql` with `-- migrate:up` / `-- migrate:down` |
 
-Versions compare part by part, as in Flyway (`1.2` < `1.10` < `2`), and `1.0` is the same version as `1`; migrations sharing a version are ordered by file name. Flyway's repeatable (`R__`), undo (`U1__`) and baseline (`B1__`) scripts and golang-migrate's `.down.sql` scripts are skipped, since they aren't steps of the timeline. In a goose or dbmate file only the up section is applied: everything after the up marker (if any) and before the down marker. Renumbering a golang-migrate `.up.sql` renames its `.down.sql` too.
+Versions compare part by part, as in Flyway (`1.2` < `1.10` < `2`), and `1.0` is the same version as `1`; migrations sharing a version are ordered by file name. Flyway's repeatable (`R__`), undo (`U1__`) and baseline (`B1__`) scripts and golang-migrate's `.down.sql` scripts are skipped, since they aren't steps of the timeline. In a goose or dbmate file only the up section is applied: everything after the up marker (if any) and before the down marker. Renumbering a golang-migrate `.up.sql` renames its `.down.sql` too, and deleting it from the panel deletes the `.down.sql` with it.
 
 ## Usage
 

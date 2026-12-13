@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Deleting a golang-migrate up script deletes its down script too.** Since 1.6.7 the `.down.sql` isn't on the timeline, so deleting `000002_x.up.sql` from the panel left `000002_x.down.sql` behind, with nothing in the panel to show or delete it. It is now deleted with the up script, in the same undoable command, and the confirmation names it ("Also deletes 000002_x.down.sql"). Only the file beside it with exactly that name goes; a `.down.sqm`, a differently cased name or a file in another folder is left alone.
+- **The delete confirmation no longer says it can't be undone.** Deleting from the panel has been an IDE command since 1.6.0, so **Edit → Undo** brings the file back; the confirmation now says so.
+
 ## [1.6.7] - 2026-12-13
 
 ### Fixed
