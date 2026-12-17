@@ -36,7 +36,7 @@ internal object SchemaChangeRiskAnalyzer {
                 // A new table has no rows, so its NOT NULL columns can't break existing data.
                 before == null -> Unit
 
-                before != null && after == null -> {
+                after == null -> {
                     items += MigrationRiskItem(
                         level = MigrationRiskLevel.HIGH,
                         title = "Table dropped",
@@ -45,7 +45,7 @@ internal object SchemaChangeRiskAnalyzer {
                     )
                 }
 
-                before != null && after != null -> {
+                else -> {
                     if (oldName != null && !oldName.equals(after.name, ignoreCase = true)) {
                         items += MigrationRiskItem(
                             level = MigrationRiskLevel.MEDIUM,
