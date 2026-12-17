@@ -21,6 +21,16 @@ class MigrationValidatorTest {
     private val validator = MigrationValidator()
 
     @Test
+    fun `summary counts in words without a trailing comma`() {
+        val result = validator.validate(migrations = listOf(migration(1), migration(4)), schemaVersions = emptyList())
+
+        assertTrue(result.summary.startsWith("Validated 2 migrations"), result.summary)
+        assertFalse(result.summary.contains("(s)"), result.summary)
+        assertFalse(result.summary.trimEnd().endsWith(","), result.summary)
+        assertTrue(result.summary.contains("1 warning") || result.summary.contains("1 error"), result.summary)
+    }
+
+    @Test
     fun `version gaps expose missing versions and surrounding context`() {
         val result = validator.validate(
             migrations = listOf(

@@ -122,7 +122,7 @@ class VisualizerConfigurable(private val project: Project) : Configurable {
                 row("Migration file naming pattern:") {
                     textField()
                         .bindText(settings.state::migrationFileNamePattern)
-                        .comment("Supported placeholders: {version}, {name}, {timestamp}, {extension}. Example: V{version}__{name}")
+                        .comment("Supported placeholders: {version}, {name}, {timestamp}, {extension}. Example: V{version}__{name}. Left at {version}, new files follow the latest migration's style (V{version}__{name} or {version}_{name}).")
                 }
             }
 

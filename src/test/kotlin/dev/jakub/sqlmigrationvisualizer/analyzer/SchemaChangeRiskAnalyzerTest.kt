@@ -88,6 +88,26 @@ class SchemaChangeRiskAnalyzerTest {
     }
 
     @Test
+    fun `new table with required columns produces no risk items`() {
+        val before = SchemaVersion(version = MigrationVersion.of(1), tables = emptyMap(), migrationFile = null)
+        val after = schemaVersion(
+            version = 2,
+            table = TableSchema(
+                name = "orders",
+                columns = listOf(
+                    ColumnDef("id", "INTEGER", isPrimaryKey = true),
+                    ColumnDef("status", "TEXT", nullable = false)
+                )
+            )
+        )
+
+        val risk = SchemaChangeRiskAnalyzer.analyze(before, after)
+
+        assertEquals(MigrationRiskLevel.LOW, risk.level)
+        assertTrue(risk.items.isEmpty())
+    }
+
+    @Test
     fun `new table with only nullable columns produces no risk items`() {
         val before = SchemaVersion(version = MigrationVersion.of(1), tables = emptyMap(), migrationFile = null)
         val after = schemaVersion(

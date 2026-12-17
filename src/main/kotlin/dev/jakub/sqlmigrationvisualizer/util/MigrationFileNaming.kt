@@ -8,6 +8,28 @@ internal object MigrationFileNaming {
 
     private val timestampFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
 
+    const val DEFAULT_PATTERN = "{version}"
+
+    private val flywayFileName = Regex("""^([Vv])\d+(?:[._]\d+)*__.+\.(sqm|sql)$""")
+    private val versionedFileName = Regex("""^\d+([_-]).+\.(sqm|sql)$""", RegexOption.IGNORE_CASE)
+    private val upMigrationFileName = Regex("""\.up\.(sqm|sql)$""", RegexOption.IGNORE_CASE)
+
+    /**
+     * The pattern a new migration is named with. A pattern the user set wins. Left at the default,
+     * it follows the latest existing migration, so a Flyway project gets `V8__name.sql` (Flyway
+     * skips a bare `8.sql`) and a `{version}_{name}` project keeps its separator.
+     * golang-migrate's `.up.sql` files keep the default: their zero padding can't be expressed here.
+     */
+    fun effectivePattern(configured: String, existingFileNamesInOrder: List<String>): String {
+        val pattern = configured.trim().ifBlank { DEFAULT_PATTERN }
+        if (pattern != DEFAULT_PATTERN) return pattern
+        val latest = existingFileNamesInOrder.lastOrNull() ?: return pattern
+        flywayFileName.matchEntire(latest)?.let { return it.groupValues[1] + "{version}__{name}" }
+        if (upMigrationFileName.containsMatchIn(latest)) return pattern
+        versionedFileName.matchEntire(latest)?.let { return "{version}" + it.groupValues[1] + "{name}" }
+        return pattern
+    }
+
     fun buildFileName(
         pattern: String,
         version: MigrationVersion,

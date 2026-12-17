@@ -127,9 +127,9 @@
       label: "Add a table",
       sub: "new table audit_log",
       risk: {
-        level: "MEDIUM",
-        headline: "Moderate migration review recommended",
-        items: ["audit_log adds required column(s): action"],
+        level: "LOW",
+        headline: "Low-risk additive change",
+        items: ["new table, no existing rows to migrate"],
       },
       sql: {
         generic: CREATE_AUDIT,
