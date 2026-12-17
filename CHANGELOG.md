@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The light theme no longer keeps dark patches.** The timeline strip, the first-run "No migrations found yet" card and the toasts painted fixed dark colours, so in a light IDE theme they stayed near-black and the card's text fell to about 2:1. They now take the theme's own surfaces.
+- **Primary buttons and the selected timeline version are readable in the dark theme.** Their white text sat on the light teal-to-blue gradient at about 2:1; it is now near-black there (7.5:1 or better), and the light theme's gradient is a shade darker so its white text stays above 4.5:1.
+- **Muted text, error pills and header counts reach WCAG AA in both themes.** `--text-muted` on input backgrounds, the light theme's error red on its tint and the light theme's header numbers were just under 4.5:1.
+
 ## [1.6.9] - 2026-12-13
 
 ### Fixed
