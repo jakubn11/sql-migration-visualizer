@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The plugin description no longer says ER diagram tables can be dragged.** Tables stay where the layout puts them; the diagram pans with click-drag and zooms with the buttons. The description now also links the website, the source code and the issue tracker.
+
+### Changed
+- `./gradlew publishPlugin` reads the JetBrains Marketplace token from the `PUBLISH_TOKEN` environment variable.
+
 ## [1.6.9] - 2026-12-13
 
 ### Fixed

@@ -61,6 +61,10 @@ intellijPlatform {
         }
     }
 
+    publishing {
+        token = providers.environmentVariable("PUBLISH_TOKEN")
+    }
+
     pluginVerification {
         ides {
             // Every released IDE from the supported branch on, because until-build is open-ended.
