@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-17
+
 ### Added
 - **The timeline lists the schema statements it doesn't model.** Indexes, views, types, triggers, functions and MySQL's `RENAME TABLE` aren't part of the table model, so they were dropped without a word, and a migration that only adds indexes looked like it did nothing. A version's detail now lists them above the tables ("2 statements not shown in the tables below"), one line each, cut to 80 characters. Data statements, `PRAGMA` and transaction control aren't listed.
 - **The panel takes the IDE's own colours and fonts.** With the New UI's Dark or Light theme the panel background, card surfaces and borders now come from the IDE's tool window colours, and text uses the IDE's UI font and SQL the editor font, so the panel no longer looks like a separate web page. Themes whose panel colour would push the panel's text under 4.5:1 contrast (Darcula, classic IntelliJ Light, some custom themes) keep the plugin's own surfaces. A theme change applies straight away. The ER diagram's **Export PNG** fills its background with the panel's colour instead of a fixed one.
