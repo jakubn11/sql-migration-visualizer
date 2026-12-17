@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **The timeline lists the schema statements it doesn't model.** Indexes, views, types, triggers, functions and MySQL's `RENAME TABLE` aren't part of the table model, so they were dropped without a word, and a migration that only adds indexes looked like it did nothing. A version's detail now lists them above the tables ("2 statements not shown in the tables below"), one line each, cut to 80 characters. Data statements, `PRAGMA` and transaction control aren't listed.
+
 ### Fixed
 - **ER diagram tables no longer overlap.** Rows were laid out 220 px apart whatever the tables held, so a table with ten or more columns ran into the table below it, and with table dragging off there was no way to move them apart. Each row now starts below the tallest table of the row above. The auto layout is no longer remembered per version for the session either, so a table that gains columns is laid out again.
 - **Selecting a version no longer replays the timeline animation.** Each click rebuilt the timeline and swept every connector in again, one after another 0.1 s apart, so with 100 migrations the sweep took ten seconds and restarted on every click. Only connectors that weren't on screen before animate now, with the stagger capped at about a second. With the system's *reduce motion* setting on, the panel turns off its animations and smooth scrolling.

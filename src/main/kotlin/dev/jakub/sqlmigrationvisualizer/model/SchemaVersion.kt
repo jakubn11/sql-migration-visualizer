@@ -27,7 +27,9 @@ data class ChangesSummary(
     val removedColumnDefs: Map<String, List<ColumnDef>> = emptyMap(),
     val totalStatements: Int = 0,
     val risk: MigrationRisk? = null,
-    val renames: SchemaRenames = SchemaRenames()
+    val renames: SchemaRenames = SchemaRenames(),
+    /** Schema statements the model doesn't hold (CREATE INDEX, CREATE VIEW, …), each on one line and shortened. */
+    val unmodeledStatements: List<String> = emptyList()
 )
 
 /**

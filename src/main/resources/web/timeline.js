@@ -238,6 +238,24 @@
                 subtitle.textContent = subtitleBits.join(' • ');
             }
 
+            const unmodeledPanel = document.getElementById('unmodeled-statements');
+            const unmodeled = changes && changes.unmodeledStatements ? changes.unmodeledStatements : [];
+            if (unmodeledPanel) {
+                if (unmodeled.length > 0 && !focusedTableName) {
+                    unmodeledPanel.hidden = false;
+                    unmodeledPanel.innerHTML = `
+                        <div class="unmodeled-statements-title">${unmodeled.length} statement${unmodeled.length !== 1 ? 's' : ''} not shown in the tables below</div>
+                        <p class="unmodeled-statements-text">Indexes, views, types, triggers and similar objects aren't part of the table model. They are still in the Raw SQL.</p>
+                        <ul class="unmodeled-statements-list">
+                            ${unmodeled.map(function(statement) { return '<li><code>' + escapeHtml(statement) + '</code></li>'; }).join('')}
+                        </ul>
+                    `;
+                } else {
+                    unmodeledPanel.hidden = true;
+                    unmodeledPanel.innerHTML = '';
+                }
+            }
+
             if (historyPanel) {
                 if (focusedTableName && !tableExistsAnywhere) {
                     historyPanel.style.display = 'none';
