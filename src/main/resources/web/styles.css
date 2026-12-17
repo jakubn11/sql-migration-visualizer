@@ -1287,6 +1287,43 @@ code {
     display: block;
 }
 
+.unmodeled-statements {
+    padding: var(--space-sm) var(--space-md);
+    border-radius: var(--radius-md);
+    border: 1px solid color-mix(in srgb, var(--accent-primary) 22%, transparent);
+    background: var(--accent-bg);
+}
+
+.unmodeled-statements[hidden] {
+    display: none;
+}
+
+.unmodeled-statements-title {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+}
+
+.unmodeled-statements-text {
+    margin: var(--space-xs) 0 0;
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+}
+
+.unmodeled-statements-list {
+    margin: var(--space-sm) 0 0;
+    padding-left: var(--space-lg);
+    display: grid;
+    gap: var(--space-xs);
+}
+
+.unmodeled-statements-list code {
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    color: var(--text-secondary);
+    word-break: break-word;
+}
+
 .table-history-card {
     padding: var(--space-md) var(--space-lg);
     border-radius: var(--radius-xl);
@@ -3805,4 +3842,19 @@ code {
 
 .loading {
     animation: pulse 1.5s ease-in-out infinite;
+}
+
+/* ===== Reduced motion ===== */
+/* The OS "reduce motion" setting turns off the timeline sweep, card staggers and hover lifts. */
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        animation-delay: 0s !important;
+        transition-duration: 0.01ms !important;
+        transition-delay: 0s !important;
+        scroll-behavior: auto !important;
+    }
 }
