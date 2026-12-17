@@ -24,6 +24,11 @@
             while (parts.length > 1 && parts[parts.length - 1] === '0') parts.pop();
             return parts;
         },
+        // Mirrors MigrationVersion.isTimestampLike: a single part of at least 10,000,000.
+        isTimestampLike: function(value) {
+            var parts = this.parts(value);
+            return !!parts && parts.length === 1 && BigInt(parts[0]) >= BigInt(10000000);
+        },
         normalize: function(value) {
             var parts = this.parts(value);
             return parts ? parts.join('.') : null;

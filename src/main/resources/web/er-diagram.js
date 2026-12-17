@@ -222,7 +222,6 @@
             this.tables = [];
             const versionKey = String(versionNum);
             const storedPositions = this.tablePositionsByVersion[versionKey] || {};
-            let hasStoredPositions = false;
 
             // Card dimensions
             const cardWidth = 200;
@@ -230,6 +229,7 @@
             const rowHeight = 20;
             const padding = 12;
             const gap = 40;
+            const minRowHeight = 180;
 
             // Grid layout (use setting if provided, otherwise auto)
             var settingsState = window.AppHelpers ? window.AppHelpers.getState().settings : null;
@@ -238,24 +238,31 @@
             const startX = 40;
             const startY = 40;
 
+            // Each row starts below the tallest card of the row above. A fixed row pitch
+            // let any table taller than the pitch (10+ columns) run into the next row.
+            const bodyPaddingY = padding / 2;
+            const heights = tableNames.map(name =>
+                headerHeight + bodyPaddingY + schema.tables[name].columns.length * rowHeight + bodyPaddingY
+            );
+            const rowTops = [];
+            let nextRowTop = startY;
+            for (let rowStart = 0; rowStart < tableNames.length; rowStart += cols) {
+                rowTops.push(nextRowTop);
+                const rowHeights = heights.slice(rowStart, rowStart + cols);
+                nextRowTop += Math.max(minRowHeight, ...rowHeights) + gap;
+            }
+
             tableNames.forEach((name, index) => {
                 const table = schema.tables[name];
                 const col = index % cols;
                 const row = Math.floor(index / cols);
+                const height = heights[index];
 
-                // Split the body padding across both ends. It used to be added only to
-                // the total height, which left the first row flush against the header
-                // divider and dumped the whole 12px below the last one.
-                const bodyPaddingY = padding / 2;
-                const height = headerHeight + bodyPaddingY + table.columns.length * rowHeight + bodyPaddingY;
-
-                // Calculate x/y with gap accounting for varying heights
                 const defaultX = startX + col * (cardWidth + gap);
-                const defaultY = startY + row * (180 + gap);
+                const defaultY = rowTops[row];
                 const saved = storedPositions[name];
                 const x = saved ? saved.x : defaultX;
                 const y = saved ? saved.y : defaultY;
-                if (saved) hasStoredPositions = true;
 
                 this.tables.push({
                     name: name,
@@ -271,8 +278,6 @@
                     bodyPaddingY: bodyPaddingY
                 });
             });
-
-            this.persistTablePositions();
 
             // Pan/zoom aren't persisted, so always center the viewport on the
             // tables — otherwise after a fresh load the initial pan = {0, 0}
@@ -359,22 +364,6 @@
                 if (!this.tablePositionsByVersion[versionKey]) {
                     this.tablePositionsByVersion[versionKey] = persisted[versionKey];
                 }
-            }
-        },
-
-        persistTablePositions: function(saveRemote) {
-            if (!this.currentVersion) return;
-            const positions = {};
-            for (const table of this.tables) {
-                positions[table.name] = { x: table.x, y: table.y };
-            }
-            this.tablePositionsByVersion[this.currentVersion] = positions;
-
-            if (saveRemote && window.__bridge && window.__bridge.saveErLayout) {
-                window.__bridge.saveErLayout(JSON.stringify({
-                    version: this.currentVersion,
-                    positions: positions
-                }));
             }
         },
 

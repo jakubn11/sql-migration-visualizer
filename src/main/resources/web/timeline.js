@@ -7,6 +7,8 @@
 (function() {
     'use strict';
 
+    const MAX_CONNECTOR_STAGGER_STEPS = 12;
+
     const TimelineModule = {
         render: function(state) {
             const versions = state.schemaVersions;
@@ -53,6 +55,12 @@
                 state.selectedVersion = displayVersions.length - 1;
             }
 
+            // Clicking a node re-renders the track; only connectors that weren't on screen
+            // before animate in, so selecting a version doesn't replay the whole sweep.
+            const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const drawnConnectors = this.drawnConnectorCount || 0;
+            let migrationOrdinal = 0;
+
             track.innerHTML = '';
             displayVersions.forEach((version, index) => {
                 const node = document.createElement('div');
@@ -67,17 +75,22 @@
                     else if (changes.tablesModified.length > 0) dotClass += ' has-modifications';
                 }
                 const versionStr = String(version.version);
-                if (versionStr.length >= 5) dotClass += ' is-version-long';
-                else if (versionStr.length === 4) dotClass += ' is-version-medium';
+                if (version.migrationFile) migrationOrdinal += 1;
 
-                // Truncate the version shown inside the 38px dot; the full version is
-                // visible in the label below and as the title tooltip.
-                const dotText = versionStr.length > 4
-                    ? '…' + versionStr.slice(-4)
-                    : versionStr;
+                // A timestamp's last digits (…3045) tell neighbouring dots apart no better than
+                // its first ones, so a timestamp version shows its place in the history instead.
+                // Other long versions are truncated. Either way the full version is in the
+                // label below and in the title tooltip.
+                const isTimestamp = version.migrationFile && window.MigrationVersions &&
+                    window.MigrationVersions.isTimestampLike(versionStr);
+                const dotText = isTimestamp
+                    ? '#' + migrationOrdinal
+                    : (versionStr.length > 4 ? '…' + versionStr.slice(-4) : versionStr);
+                if (dotText.length >= 5) dotClass += ' is-version-long';
+                else if (dotText.length === 4) dotClass += ' is-version-medium';
 
                 node.innerHTML = `
-                    <div class="${dotClass}" title="Version ${escapeHtml(versionStr)}">${escapeHtml(dotText)}</div>
+                    <div class="${dotClass}" title="${isTimestamp ? 'Migration ' + migrationOrdinal + ', version ' : 'Version '}${escapeHtml(versionStr)}">${escapeHtml(dotText)}</div>
                     <div class="timeline-label">
                         <div class="timeline-version">${version.migrationFile ? escapeHtml(version.migrationFile.fileName) : 'Baseline'}</div>
                     </div>
@@ -94,17 +107,23 @@
                     connector.className = 'timeline-connector';
                     track.appendChild(connector);
 
-                    setTimeout(() => {
+                    if (reduceMotion || index < drawnConnectors) {
                         connector.classList.add('animated');
-                    }, 100 + index * 100);
+                    } else {
+                        const step = Math.min(index - drawnConnectors, MAX_CONNECTOR_STAGGER_STEPS);
+                        setTimeout(() => {
+                            connector.classList.add('animated');
+                        }, 100 + step * 80);
+                    }
                 }
             });
+            this.drawnConnectorCount = Math.max(drawnConnectors, displayVersions.length - 1);
 
             this.renderDetail(displayVersions[state.selectedVersion], state);
 
             const selectedNode = track.querySelector('.timeline-node.selected');
             if (selectedNode) {
-                selectedNode.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                selectedNode.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
             }
         },
 
@@ -217,6 +236,24 @@
                     subtitleBits.push('baseline snapshot');
                 }
                 subtitle.textContent = subtitleBits.join(' • ');
+            }
+
+            const unmodeledPanel = document.getElementById('unmodeled-statements');
+            const unmodeled = changes && changes.unmodeledStatements ? changes.unmodeledStatements : [];
+            if (unmodeledPanel) {
+                if (unmodeled.length > 0 && !focusedTableName) {
+                    unmodeledPanel.hidden = false;
+                    unmodeledPanel.innerHTML = `
+                        <div class="unmodeled-statements-title">${unmodeled.length} statement${unmodeled.length !== 1 ? 's' : ''} not shown in the tables below</div>
+                        <p class="unmodeled-statements-text">Indexes, views, types, triggers and similar objects aren't part of the table model. They are still in the Raw SQL.</p>
+                        <ul class="unmodeled-statements-list">
+                            ${unmodeled.map(function(statement) { return '<li><code>' + escapeHtml(statement) + '</code></li>'; }).join('')}
+                        </ul>
+                    `;
+                } else {
+                    unmodeledPanel.hidden = true;
+                    unmodeledPanel.innerHTML = '';
+                }
             }
 
             if (historyPanel) {

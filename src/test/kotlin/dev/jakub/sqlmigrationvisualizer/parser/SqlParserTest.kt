@@ -47,6 +47,58 @@ class SqlParserTest {
     }
 
     @Test
+    fun `schema statements the model doesn't hold are listed on the version`() {
+        val migration = MigrationFile(
+            version = MigrationVersion.of(1),
+            filePath = "/tmp/1.sql",
+            fileName = "1.sql",
+            statements = listOf(
+                "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)",
+                "ALTER TABLE users ADD COLUMN name TEXT",
+                "CREATE UNIQUE INDEX idx_users_email\n    ON users (email)",
+                "create view active_users as select * from users",
+                "RENAME TABLE users TO accounts",
+                "INSERT INTO users (id) VALUES (1)",
+                "PRAGMA foreign_keys = ON",
+                "DROP INDEX idx_old"
+            ),
+            rawContent = ""
+        )
+
+        val summary = parser.buildSchemaTimeline(emptyList(), listOf(migration)).last().changesSummary
+
+        assertEquals(
+            listOf(
+                "CREATE UNIQUE INDEX idx_users_email ON users (email)",
+                "create view active_users as select * from users",
+                "RENAME TABLE users TO accounts",
+                "DROP INDEX idx_old"
+            ),
+            summary?.unmodeledStatements
+        )
+    }
+
+    @Test
+    fun `a long unmodeled statement is cut to one readable line`() {
+        val longView = "CREATE VIEW report AS SELECT " + (1..40).joinToString(", ") { "column_$it" } + " FROM t"
+        val migration = MigrationFile(
+            version = MigrationVersion.of(1),
+            filePath = "/tmp/1.sql",
+            fileName = "1.sql",
+            statements = listOf(longView),
+            rawContent = ""
+        )
+
+        val listed = parser.buildSchemaTimeline(emptyList(), listOf(migration)).last()
+            .changesSummary?.unmodeledStatements.orEmpty()
+
+        assertEquals(1, listed.size)
+        assertTrue(listed.single().length <= 80)
+        assertTrue(listed.single().startsWith("CREATE VIEW report AS SELECT column_1"))
+        assertTrue(listed.single().endsWith("…"))
+    }
+
+    @Test
     fun `buildSchemaTimeline supports postgres alter column statements`() {
         val baselineStatements = listOf(
             """
