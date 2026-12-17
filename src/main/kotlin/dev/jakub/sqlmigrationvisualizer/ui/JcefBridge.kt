@@ -204,7 +204,7 @@ class JcefBridge(
                 requireWithinProject(directory)
 
                 val fileName = MigrationFileNaming.buildFileName(
-                    pattern = settings.state.migrationFileNamePattern,
+                    pattern = effectiveFileNamePattern(settings.state),
                     version = version,
                     name = name,
                     extension = extension
@@ -527,8 +527,16 @@ class JcefBridge(
      */
     fun pushSettings(settings: VisualizerSettings.State) {
         settingsState = settings
-        pushJsonPayload("window.__onSettingsChanged", VisualizerSettings.webUiJson(settings), "bridge://settings")
+        // The web UI previews file names, so it gets the pattern new files are actually named with.
+        val webState = settings.copy(migrationFileNamePattern = effectiveFileNamePattern(settings))
+        pushJsonPayload("window.__onSettingsChanged", VisualizerSettings.webUiJson(webState), "bridge://settings")
     }
+
+    private fun effectiveFileNamePattern(settings: VisualizerSettings.State): String =
+        MigrationFileNaming.effectivePattern(
+            settings.migrationFileNamePattern,
+            schemaVersions.mapNotNull { it.migrationFile?.fileName }
+        )
 
     /**
      * Push the theme to the JavaScript layer: dark or light, and the IDE's panel colours and fonts as

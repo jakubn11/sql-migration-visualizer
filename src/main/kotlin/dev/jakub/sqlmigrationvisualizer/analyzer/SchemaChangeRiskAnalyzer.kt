@@ -33,19 +33,10 @@ internal object SchemaChangeRiskAnalyzer {
             val after = toTables[tableName]
 
             when {
-                before == null && after != null -> {
-                    val requiredColumns = after.columns.filter { !it.nullable && !it.isPrimaryKey && it.defaultValue == null }
-                    if (requiredColumns.isNotEmpty()) {
-                        items += MigrationRiskItem(
-                            level = MigrationRiskLevel.MEDIUM,
-                            title = "New table requires complete inserts",
-                            detail = "${after.name} adds required column(s): ${requiredColumns.joinToString(", ") { it.name }}.",
-                            tableName = after.name
-                        )
-                    }
-                }
+                // A new table has no rows, so its NOT NULL columns can't break existing data.
+                before == null -> Unit
 
-                before != null && after == null -> {
+                after == null -> {
                     items += MigrationRiskItem(
                         level = MigrationRiskLevel.HIGH,
                         title = "Table dropped",
@@ -54,7 +45,7 @@ internal object SchemaChangeRiskAnalyzer {
                     )
                 }
 
-                before != null && after != null -> {
+                else -> {
                     if (oldName != null && !oldName.equals(after.name, ignoreCase = true)) {
                         items += MigrationRiskItem(
                             level = MigrationRiskLevel.MEDIUM,

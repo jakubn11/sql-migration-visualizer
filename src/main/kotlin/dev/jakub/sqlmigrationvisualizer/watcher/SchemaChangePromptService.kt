@@ -173,7 +173,10 @@ class SchemaChangePromptService(
         val suggestedVersion = MigrationFileNaming.nextFreeVersion(snapshot.migrations.map { it.version })
         val suggestedName = suggestMigrationName(myState.pendingMigrationSql)
         val suggestedFileName = MigrationFileNaming.buildFileName(
-            pattern = settings.state.migrationFileNamePattern,
+            pattern = MigrationFileNaming.effectivePattern(
+                settings.state.migrationFileNamePattern,
+                snapshot.migrations.map { it.fileName }
+            ),
             version = suggestedVersion,
             name = suggestedName,
             extension = detectPreferredExtension(snapshot.migrations)

@@ -51,12 +51,16 @@ class MigrationValidator {
         val warningCount = issues.count { it.severity == ValidationSeverity.WARNING }
         val infoCount = issues.count { it.severity == ValidationSeverity.INFO }
 
+        val counts = listOfNotNull(
+            plural(errorCount, "error").takeIf { errorCount > 0 },
+            plural(warningCount, "warning").takeIf { warningCount > 0 },
+            "$infoCount info".takeIf { infoCount > 0 }
+        )
         val summary = buildString {
-            append("Validated ${migrations.size} migration(s). ")
-            if (errorCount > 0) append("$errorCount error(s), ")
-            if (warningCount > 0) append("$warningCount warning(s), ")
-            if (infoCount > 0) append("$infoCount info message(s).")
-            if (errorCount == 0 && warningCount == 0) append("All checks passed ✓")
+            append("Validated ").append(plural(migrations.size, "migration"))
+            if (counts.isNotEmpty()) append(": ").append(counts.joinToString(", "))
+            append(".")
+            if (errorCount == 0 && warningCount == 0) append(" All checks passed ✓")
         }
 
         return ValidationResult(
@@ -208,6 +212,8 @@ class MigrationValidator {
             }
         }
     }
+
+    private fun plural(count: Int, noun: String): String = "$count $noun" + if (count == 1) "" else "s"
 
     private fun validateAlterTableStatements(
         schemaVersions: List<SchemaVersion>,

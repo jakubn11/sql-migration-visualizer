@@ -8,6 +8,39 @@ import kotlin.test.assertEquals
 class MigrationFileNamingTest {
 
     @Test
+    fun `default pattern follows the latest Flyway migration`() {
+        val pattern = MigrationFileNaming.effectivePattern("{version}", listOf("V1__create_users.sql", "V2__add_orders.sql"))
+
+        assertEquals("V{version}__{name}", pattern)
+        assertEquals(
+            "V3__add_index.sql",
+            MigrationFileNaming.buildFileName(pattern, MigrationVersion.of(3), "add index", "sql")
+        )
+    }
+
+    @Test
+    fun `default pattern keeps a lowercase v and a version_name separator`() {
+        assertEquals("v{version}__{name}", MigrationFileNaming.effectivePattern("{version}", listOf("v1__init.sql")))
+        assertEquals("{version}_{name}", MigrationFileNaming.effectivePattern("", listOf("20240115103045_create_users.sql")))
+        assertEquals("{version}-{name}", MigrationFileNaming.effectivePattern("{version}", listOf("12-add-users.sql")))
+    }
+
+    @Test
+    fun `default pattern stays for bare versions, golang-migrate files and an empty project`() {
+        assertEquals("{version}", MigrationFileNaming.effectivePattern("{version}", listOf("1.sqm", "2.sqm")))
+        assertEquals("{version}", MigrationFileNaming.effectivePattern("{version}", listOf("000002_add_orders.up.sql")))
+        assertEquals("{version}", MigrationFileNaming.effectivePattern("{version}", emptyList()))
+    }
+
+    @Test
+    fun `a pattern the user set wins over existing files`() {
+        assertEquals(
+            "{timestamp}_{name}",
+            MigrationFileNaming.effectivePattern("{timestamp}_{name}", listOf("V1__create_users.sql"))
+        )
+    }
+
+    @Test
     fun `builds migration file names from configurable pattern`() {
         val fileName = MigrationFileNaming.buildFileName(
             pattern = "V{version}__{name}",
