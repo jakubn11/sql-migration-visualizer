@@ -75,7 +75,7 @@ class JcefBridge(
     private var validationResult: ValidationResult = ValidationResult(true, emptyList(), "Not yet validated")
     private var pendingSuggestion: PendingMigrationSuggestion = PendingMigrationSuggestion()
     private var settingsState: VisualizerSettings.State = VisualizerSettings.State()
-    @Volatile private var darkTheme: Boolean? = null
+    @Volatile private var appearance: IdeAppearance? = null
 
     init {
         setupQueryHandlers()
@@ -382,7 +382,7 @@ class JcefBridge(
 
                     // A theme pushed before the page finished loading was set on the
                     // document this one replaced; the page itself starts out dark.
-                    darkTheme?.let(::pushTheme)
+                    appearance?.let(::pushTheme)
                     pushSchemaData(this@JcefBridge.schemaVersions)
                     pushValidationData(this@JcefBridge.validationResult)
                     pushSettings(this@JcefBridge.settingsState)
@@ -531,16 +531,28 @@ class JcefBridge(
     }
 
     /**
-     * Push theme (dark/light) to the JavaScript layer.
+     * Push the theme to the JavaScript layer: dark or light, and the IDE's panel colours and fonts as
+     * CSS custom properties on the root element. Properties from an earlier theme are removed first.
      */
-    fun pushTheme(isDark: Boolean) {
-        darkTheme = isDark
-        val theme = if (isDark) "dark" else "light"
+    fun pushTheme(appearance: IdeAppearance) {
+        this.appearance = appearance
+        val theme = if (appearance.isDark) "dark" else "light"
+        val variables = appearance.cssVariables()
+        val setProperties = variables.entries.joinToString("") { (name, value) ->
+            "root.style.setProperty(${name.asJsStringLiteral()}, ${value.asJsStringLiteral()}); "
+        }
         executeJavaScript(
-            "document.documentElement.setAttribute('data-theme', '$theme'); " +
+            "(function() { " +
+            "var root = document.documentElement; " +
+            "root.setAttribute('data-theme', '$theme'); " +
+            "for (var i = root.style.length - 1; i >= 0; i--) { " +
+            "  var name = root.style[i]; if (name.indexOf('--') === 0) root.style.removeProperty(name); " +
+            "} " +
+            setProperties +
             "if (window.ERDiagramModule && window.ERDiagramModule.getThemeColors) { " +
             "  window.ERDiagramModule.colors = window.ERDiagramModule.getThemeColors(); " +
-            "}",
+            "} " +
+            "})();",
             "bridge://theme"
         )
     }

@@ -74,7 +74,8 @@
                 var ctx = exportCanvas.getContext('2d');
 
                 var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-                ctx.fillStyle = isDark ? '#1E1F22' : '#F7F8FA';
+                var panelBackground = getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim();
+                ctx.fillStyle = panelBackground || (isDark ? '#131821' : '#F5F7FB');
                 ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
                 ctx.drawImage(canvas, 0, 0);
 
