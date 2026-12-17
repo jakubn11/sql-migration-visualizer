@@ -94,6 +94,8 @@ Open the **SQL Migrations** panel at the bottom of the IDE. The plugin scans you
 
 **What the timeline models:** tables, their columns (name, type, nullability, default) and primary and foreign keys. Other schema statements, such as `CREATE INDEX`, `CREATE VIEW`, `CREATE TYPE` and triggers, are listed above a version's tables as not modelled, and stay in its **Raw SQL**.
 
+**Theme:** the panel follows the IDE. In a light or dark editor colour scheme it turns light or dark, and with the New UI's Dark or Light theme it also takes the IDE's own panel background, borders, UI font and editor font, so it reads as part of the IDE. A theme whose panel colour would leave the panel's text under WCAG AA contrast (Darcula, classic IntelliJ Light, some custom themes) keeps the plugin's own surfaces; the fonts still follow the IDE.
+
 **Export:** the toolbar's **Export** button offers **Schema as JSON** (every parsed version, as `schema-versions.json`) and **Schema as SQL** (the latest version's `CREATE TABLE` statements, as `schema-v<version>.sql`). The ER Diagram tab has its own **Export PNG**, which writes the rendered diagram to `er-diagram.png`. All three prompt with a native **Save As** dialog.
 
 **Create Migration dialog:**
