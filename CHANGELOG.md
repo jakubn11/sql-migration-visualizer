@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A new layout: the schema diagram under floating panels.** The ER diagram now fills the panel and always shows the selected migration, with the tables it added outlined green and the ones it changed amber. Rounded cards float over it: **History** on the left, the selected view on the right and a dock at the bottom with **Timeline**, **Diff**, **Diagram**, **Problems**, zoom, **Export** and **+** (New Migration). Diagram fit and focus centre the tables in the space the panels leave open.
+- **History is a vertical list instead of a dot strip.** Newest first, one row per migration with its name, version and what it changed. A red or amber dot marks a high- or moderate-risk migration, and ✕ or ! marks one with a validation error or warning. **All**, **Risky** and **Issues** filter the list, search sits above it and a pending migration shows as a card at its top with **Create**, **Review** and **Dismiss**. The `‹` button hides History; **History** brings it back.
+- **Diff is a range of History.** Shift-click a second migration (or Shift+↑/↓) to see the changes across the range in a sheet over the dimmed diagram; in the Diff view a click shows that one migration's changes. The From and To pickers are still there.
+- **Keyboard:** ↑/↓, Home and End move through History, Shift extends the range, and ←/→ move between the dock's views.
+- **Export** in the dock offers the schema as SQL at the shown version, all versions as JSON, or the diagram as PNG.
+- The accent colour is indigo (`#3B5BDB` light, `#7C95FF` dark) and diagram tables have rounder corners.
+
 ## [1.8.1] - 2026-12-17
 
 ### Fixed

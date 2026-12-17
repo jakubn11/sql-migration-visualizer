@@ -111,6 +111,9 @@
         },
         ui: {
             timelineChangedOnly: false,
+            historyFilter: 'all',
+            historyCollapsed: false,
+            historyAnchor: null,
             timelineFocus: null,
             diffFocus: null,
             erFocusTable: null,
@@ -146,6 +149,7 @@
             if (state.activeTab === 'validation') {
                 renderValidation();
             }
+            if (window.TimelineModule) window.TimelineModule.render(state);
         } catch (e) {
             console.error('[App] Failed to parse validation data:', e);
         }
@@ -189,16 +193,24 @@
     });
 
     function switchTab(tabId) {
+        if (!document.querySelector(`.tab[data-tab="${tabId}"]`)) tabId = 'timeline';
         state.activeTab = tabId;
         persistUiPreferences();
+        closeExportMenu();
 
-        // Update tab buttons
-        document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-        document.querySelector(`.tab[data-tab="${tabId}"]`).classList.add('active');
+        document.querySelectorAll('#tab-bar .tab').forEach(function(t) {
+            const active = t.dataset.tab === tabId;
+            t.classList.toggle('active', active);
+            t.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
 
-        // Update panels
+        // The diagram is the stage under every view; the other views float over it.
         document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-        document.getElementById(`panel-${tabId}`).classList.add('active');
+        const panel = document.getElementById(`panel-${tabId}`);
+        if (panel && panel.classList.contains('panel')) panel.classList.add('active');
+        document.getElementById('app').dataset.mode = tabId;
+        const hint = document.getElementById('history-hint');
+        if (hint) hint.hidden = tabId !== 'diff';
 
         renderActivePanel();
     }
@@ -208,6 +220,7 @@
     bindUiControls();
     initializeSectionVisibilityControls();
     initializeCaretRenderingFix();
+    bindFloatingChrome();
 
     // JCEF (embedded Chromium) intermittently fails to render the text caret
     // when the browser's internal page-focus state desyncs from the DOM —
@@ -274,6 +287,7 @@
             appRoot.classList.toggle('very-short', height <= 620);
 
             closeAllVersionDropdowns();
+            updateStageInsets();
         }
 
         updateResponsiveLayout();
@@ -388,6 +402,12 @@
                 if (typeof parsed.timelineChangedOnly === 'boolean') {
                     state.ui.timelineChangedOnly = parsed.timelineChangedOnly;
                 }
+                if (typeof parsed.historyFilter === 'string') {
+                    state.ui.historyFilter = parsed.historyFilter;
+                }
+                if (typeof parsed.historyCollapsed === 'boolean') {
+                    state.ui.historyCollapsed = parsed.historyCollapsed;
+                }
                 if (parsed.collapsedSections && typeof parsed.collapsedSections === 'object') {
                     state.ui.collapsedSections = Object.assign({}, state.ui.collapsedSections, parsed.collapsedSections);
                 }
@@ -405,6 +425,8 @@
             window.localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
                 activeTab: state.activeTab,
                 timelineChangedOnly: !!state.ui.timelineChangedOnly,
+                historyFilter: state.ui.historyFilter,
+                historyCollapsed: !!state.ui.historyCollapsed,
                 collapsedSections: state.ui.collapsedSections
             }));
         } catch (error) {
@@ -418,20 +440,188 @@
     }
 
     function renderActivePanel() {
+        // History and the selected migration render in every view: History stays on screen.
+        if (window.TimelineModule) window.TimelineModule.render(state);
         switch (state.activeTab) {
-            case 'timeline':
-                if (window.TimelineModule) window.TimelineModule.render(state);
-                break;
             case 'diff':
                 if (window.SchemaDiffModule) window.SchemaDiffModule.render(state);
-                break;
-            case 'er-diagram':
-                if (window.ERDiagramModule) window.ERDiagramModule.render(state);
                 break;
             case 'validation':
                 renderValidation();
                 break;
         }
+        renderStage();
+    }
+
+    // The diagram under the panels shows the selected migration, or the diff's newer end.
+    function stageVersion() {
+        if (state.activeTab === 'diff') {
+            const toSelect = document.getElementById('diff-to');
+            if (toSelect && toSelect.value) return toSelect.value;
+        }
+        const versions = state.schemaVersions || [];
+        const showBaseline = !state.settings || state.settings.showBaselineInTimeline !== false;
+        const displayVersions = showBaseline ? versions : versions.filter(function(v) { return v.migrationFile != null; });
+        const selected = displayVersions[state.selectedVersion] || displayVersions[displayVersions.length - 1];
+        return selected ? selected.version : null;
+    }
+
+    function renderStage() {
+        const version = stageVersion();
+        if (version != null) setErVersion(version);
+        updateStageInsets();
+        if (window.ERDiagramModule && state.schemaVersions && state.schemaVersions.length > 0) {
+            window.ERDiagramModule.render(state);
+        }
+    }
+
+    // Tells the diagram which part of the stage the floating panels leave open, so Fit and
+    // focus centre tables there instead of under a panel.
+    function updateStageInsets() {
+        const appRoot = document.getElementById('app');
+        if (!appRoot || !window.ERDiagramModule || !window.ERDiagramModule.setInsets) return;
+        const box = appRoot.getBoundingClientRect();
+        const insets = { left: 0, right: 0, top: 0, bottom: 0 };
+        const visible = function(el) {
+            if (!el || el.hidden) return null;
+            const style = getComputedStyle(el);
+            if (style.display === 'none' || style.visibility === 'hidden') return null;
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 ? r : null;
+        };
+        const history = visible(document.getElementById('history'));
+        if (history && history.height > box.height * 0.5) insets.left = history.right - box.left;
+        const side = visible(document.querySelector('.panel.inspector.active'));
+        if (side && side.height > box.height * 0.5) insets.right = box.right - side.left;
+        const dock = visible(document.getElementById('dock'));
+        if (dock) insets.bottom = box.bottom - dock.top;
+        window.ERDiagramModule.setInsets(insets);
+    }
+
+    function selectionChanged() {
+        renderActivePanel();
+    }
+
+    // Shows the changes from one version to another, as a History range does.
+    function showRange(fromVersion, toVersion) {
+        setDiffVersions(fromVersion, toVersion);
+        persistDiffSelection();
+        if (state.activeTab !== 'diff') {
+            switchTab('diff');
+        } else {
+            renderActivePanel();
+        }
+    }
+
+    function setHistoryFilter(filter) {
+        state.ui.historyFilter = filter === 'risky' || filter === 'issues' ? filter : 'all';
+        document.querySelectorAll('[data-history-filter]').forEach(function(button) {
+            const active = button.dataset.historyFilter === state.ui.historyFilter;
+            button.classList.toggle('active', active);
+            button.setAttribute('aria-pressed', active ? 'true' : 'false');
+        });
+        persistUiPreferences();
+        if (window.TimelineModule) window.TimelineModule.render(state);
+    }
+
+    function setHistoryCollapsed(collapsed) {
+        state.ui.historyCollapsed = !!collapsed;
+        const appRoot = document.getElementById('app');
+        appRoot.classList.toggle('history-collapsed', state.ui.historyCollapsed);
+        const toggle = document.getElementById('btn-history-toggle');
+        const reopen = document.getElementById('btn-history-reopen');
+        if (toggle) toggle.setAttribute('aria-expanded', state.ui.historyCollapsed ? 'false' : 'true');
+        if (reopen) reopen.hidden = !state.ui.historyCollapsed;
+        persistUiPreferences();
+        renderStage();
+    }
+
+    function openExportMenu() {
+        const menu = document.getElementById('export-menu');
+        const button = document.getElementById('btn-export-menu');
+        if (!menu || !button) return;
+        const version = stageVersion();
+        const title = document.getElementById('export-menu-title');
+        const sqlHint = document.getElementById('export-sql-hint');
+        const label = version != null ? 'V' + version : '';
+        if (title) title.textContent = label ? 'Export ' + label : 'Export';
+        if (sqlHint) sqlHint.textContent = label ? 'CREATE statements at ' + label : 'CREATE statements';
+        menu.hidden = false;
+        button.setAttribute('aria-expanded', 'true');
+        const first = menu.querySelector('.export-option');
+        if (first) first.focus();
+    }
+
+    function closeExportMenu() {
+        const menu = document.getElementById('export-menu');
+        const button = document.getElementById('btn-export-menu');
+        if (!menu || menu.hidden) return;
+        menu.hidden = true;
+        if (button) button.setAttribute('aria-expanded', 'false');
+    }
+
+    function runExport(kind) {
+        closeExportMenu();
+        if (!window.ExportModule) return;
+        if (kind === 'sql') window.ExportModule.exportSchemaAsSql(stageVersion());
+        else if (kind === 'json') window.ExportModule.exportSchemaAsJson();
+        else if (kind === 'png') window.ExportModule.exportErAsPng();
+    }
+
+    function bindFloatingChrome() {
+        document.querySelectorAll('[data-history-filter]').forEach(function(button) {
+            button.addEventListener('click', function() { setHistoryFilter(button.dataset.historyFilter); });
+        });
+        const toggle = document.getElementById('btn-history-toggle');
+        const reopen = document.getElementById('btn-history-reopen');
+        if (toggle) toggle.addEventListener('click', function() { setHistoryCollapsed(true); });
+        if (reopen) reopen.addEventListener('click', function() { setHistoryCollapsed(false); });
+
+        const exportButton = document.getElementById('btn-export-menu');
+        const menu = document.getElementById('export-menu');
+        if (exportButton && menu) {
+            exportButton.addEventListener('click', function(event) {
+                event.stopPropagation();
+                if (menu.hidden) openExportMenu(); else closeExportMenu();
+            });
+            menu.addEventListener('click', function(event) {
+                const option = event.target.closest('.export-option');
+                if (option) runExport(option.dataset.export);
+            });
+            menu.addEventListener('keydown', function(event) {
+                const options = Array.prototype.slice.call(menu.querySelectorAll('.export-option'));
+                const at = options.indexOf(document.activeElement);
+                if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    const next = event.key === 'ArrowDown' ? Math.min(options.length - 1, at + 1) : Math.max(0, at - 1);
+                    options[next].focus();
+                } else if (event.key === 'Escape') {
+                    event.preventDefault();
+                    closeExportMenu();
+                    exportButton.focus();
+                }
+            });
+            document.addEventListener('click', function(event) {
+                if (!event.target.closest('.export-menu-wrap')) closeExportMenu();
+            });
+        }
+
+        // Arrow keys move between the dock's views, as in a tab list.
+        const tabBar = document.getElementById('tab-bar');
+        if (tabBar) {
+            tabBar.addEventListener('keydown', function(event) {
+                if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+                const tabs = Array.prototype.slice.call(tabBar.querySelectorAll('.tab'));
+                const at = tabs.indexOf(document.activeElement);
+                if (at < 0) return;
+                event.preventDefault();
+                const next = tabs[(at + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+                switchTab(next.dataset.tab);
+                next.focus();
+            });
+        }
+        setHistoryFilter(state.ui.historyFilter);
+        setHistoryCollapsed(state.ui.historyCollapsed);
     }
 
     // ===== Update All Views =====
@@ -453,11 +643,8 @@
         const statsBar = document.getElementById('stats-bar');
         if (!statsBar) return;
         const plural = function(count, noun) { return count + ' ' + noun + (count === 1 ? '' : 's'); };
-        const parts = [plural(versions.length, 'version'), plural(tableCount, 'table')];
-        if (migrationCount !== versions.length) {
-            parts.push(plural(migrationCount, 'migration'));
-        }
-        statsBar.textContent = parts.join(' · ');
+        statsBar.textContent = plural(migrationCount, 'migration') + ' \u00b7 ' + plural(tableCount, 'table');
+        statsBar.title = plural(versions.length, 'version') + ', ' + plural(migrationCount, 'migration') + ', ' + plural(tableCount, 'table') + ' at the latest version';
         statsBar.hidden = versions.length === 0;
     }
 
@@ -479,11 +666,13 @@
             banner.style.display = hasPending ? 'flex' : 'none';
         }
         if (title) {
-            title.textContent = hasPending ? 'Schema changes are ready for a suggested migration' : 'Schema changes detected';
+            title.textContent = hasPending ? 'Schema changes not in a migration' : 'Schema changes detected';
+            title.title = title.textContent;
         }
         if (text) {
             if (hasPending) {
                 text.textContent = pending.summary || 'Review the suggested migration draft when you are ready to create a migration.';
+                text.title = text.textContent;
             } else {
                 text.textContent = 'Refresh to review the suggested migration.';
             }
@@ -499,10 +688,10 @@
                 if (pending.risk && pending.risk.headline) {
                     metaBits.push(pending.risk.headline);
                 }
-                meta.textContent = metaBits.join(' • ');
-                meta.style.display = metaBits.length > 0 ? 'block' : 'none';
+                meta.textContent = metaBits.join(' \u00b7 ');
+                meta.hidden = metaBits.length === 0;
             } else {
-                meta.style.display = 'none';
+                meta.hidden = true;
                 meta.textContent = '';
             }
         }
@@ -559,7 +748,9 @@
             versions.forEach(v => {
                 const opt = document.createElement('option');
                 opt.value = v.version;
-                opt.textContent = `Version ${v.version}`;
+                opt.textContent = v.migrationFile
+                    ? `V${v.version} \u00b7 ${v.migrationFile.fileName.replace(/\.[^.]+$/, '').replace(/^[A-Za-z]?\d+(?:[._]\d+)*__?/, '')}`
+                    : `V${v.version} \u00b7 baseline`;
                 sel.appendChild(opt);
             });
         });
@@ -597,7 +788,7 @@
         // Bind change events
         diffFrom.onchange = diffTo.onchange = function() {
             persistDiffSelection();
-            if (window.SchemaDiffModule) window.SchemaDiffModule.render(state);
+            renderActivePanel();
         };
         erVersion.onchange = function() {
             if (window.ERDiagramModule) window.ERDiagramModule.render(state);
@@ -626,7 +817,7 @@
         state.ui.timelineChangedOnly = !!changedOnly;
         syncTimelineFilterButtons();
         persistUiPreferences();
-        if (state.activeTab === 'timeline' && window.TimelineModule) {
+        if (window.TimelineModule) {
             window.TimelineModule.render(state);
         }
     }
@@ -775,6 +966,7 @@
         }
 
         if (targetView === 'er') {
+            selectTimelineVersion(version);
             setErVersion(version);
             state.ui.erFocusTable = tableName;
             switchTab('er-diagram');
@@ -1436,6 +1628,8 @@
             });
         },
         switchTab: switchTab,
+        selectionChanged: selectionChanged,
+        showRange: showRange,
         focusSearch: focusSearchInput,
         setTimelineChangedOnly: setTimelineFilter,
         openSearchResult: openSearchResult
