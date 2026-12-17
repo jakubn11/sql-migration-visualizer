@@ -203,13 +203,6 @@
         renderActivePanel();
     }
 
-    // ===== Refresh Button =====
-    document.getElementById('btn-refresh').addEventListener('click', function() {
-        if (window.__bridge) {
-            window.__bridge.requestRefresh();
-        }
-    });
-
     initializeResponsiveLayout();
     initializeCustomDropdowns();
     bindUiControls();
@@ -346,7 +339,6 @@
     function applySectionVisibility() {
         forceExpandedSections();
         const sectionMap = {
-            utilityBar: 'utility-bar',
             pendingBanner: 'migration-suggestion-banner',
             timelineStrip: 'timeline-container',
             schemaDetail: 'schema-detail'
@@ -458,12 +450,15 @@
         const tableCount = latestSchema ? Object.keys(latestSchema.tables).length : 0;
         const migrationCount = versions.filter(v => v.migrationFile != null).length;
 
-        document.getElementById('stat-versions').innerHTML =
-            `<span class="stat-num">${versions.length}</span><span class="stat-label">Versions</span>`;
-        document.getElementById('stat-tables').innerHTML =
-            `<span class="stat-num">${tableCount}</span><span class="stat-label">Tables</span>`;
-        document.getElementById('stat-migrations').innerHTML =
-            `<span class="stat-num">${migrationCount}</span><span class="stat-label">Migrations</span>`;
+        const statsBar = document.getElementById('stats-bar');
+        if (!statsBar) return;
+        const plural = function(count, noun) { return count + ' ' + noun + (count === 1 ? '' : 's'); };
+        const parts = [plural(versions.length, 'version'), plural(tableCount, 'table')];
+        if (migrationCount !== versions.length) {
+            parts.push(plural(migrationCount, 'migration'));
+        }
+        statsBar.textContent = parts.join(' · ');
+        statsBar.hidden = versions.length === 0;
     }
 
     function updatePendingMigrationUi() {
@@ -474,9 +469,6 @@
         const text = document.getElementById('migration-suggestion-text');
         const meta = document.getElementById('migration-suggestion-meta');
         const riskBadge = document.getElementById('migration-suggestion-risk');
-        const createButton = document.getElementById('btn-create-migration');
-        const createButtonIcon = document.getElementById('btn-create-migration-icon');
-        const createButtonLabel = document.getElementById('btn-create-migration-label');
         const quickCreateButton = document.getElementById('btn-create-pending-migration');
         const emptyBadge = document.querySelector('#timeline-empty .empty-state-badge');
         const emptyTitle = document.querySelector('#timeline-empty h3');
@@ -525,18 +517,6 @@
             }
         }
 
-        if (createButton) {
-            createButton.classList.toggle('is-suggested', hasPending);
-            createButton.title = hasPending ? 'Create the suggested migration' : 'Create new migration file';
-        }
-        if (createButtonIcon) {
-            createButtonIcon.innerHTML = hasPending
-                ? '<path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 10H8v-2h5v2zm0 4H8v-2h5v2zm0-8V3.5L18.5 9H13z" fill="currentColor"/>'
-                : '<path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/>';
-        }
-        if (createButtonLabel) {
-            createButtonLabel.textContent = hasPending ? 'Create Suggested Migration' : 'Create Migration';
-        }
         if (quickCreateButton) {
             quickCreateButton.style.display = hasPending ? 'inline-flex' : 'none';
         }
@@ -1180,8 +1160,9 @@
     // ===== Validation Badge =====
     function updateValidationBadge() {
         const badge = document.getElementById('validation-badge');
+        if (!badge) return;
         if (!state.validationResult) {
-            badge.style.display = 'none';
+            badge.hidden = true;
             return;
         }
         const errorCount = state.validationResult.issues.filter(i => i.severity === 'ERROR').length;
@@ -1189,10 +1170,11 @@
         const total = errorCount + warningCount;
         if (total > 0) {
             badge.textContent = total;
-            badge.style.display = 'inline-flex';
-            badge.style.background = errorCount > 0 ? 'var(--color-error)' : 'var(--color-warning)';
+            badge.hidden = false;
+            badge.classList.toggle('badge-warning', errorCount === 0);
+            badge.title = errorCount > 0 ? errorCount + ' errors, ' + warningCount + ' warnings' : warningCount + ' warnings';
         } else {
-            badge.style.display = 'none';
+            badge.hidden = true;
         }
     }
 
@@ -1318,7 +1300,19 @@
     }
 
     // ===== Helpers =====
+    // Actions the tool window's title bar triggers from Kotlin (JcefBridge.runPanelAction).
+    const HOST_ACTIONS = {
+        createMigration: function() { window.AppActions.handlePrimaryCreateAction(); },
+        exportSchemaJson: function() { window.ExportModule && window.ExportModule.exportSchemaAsJson(); },
+        exportSchemaSql: function() { window.ExportModule && window.ExportModule.exportSchemaAsSql(); }
+    };
+
     window.AppActions = {
+        runHostAction: function(name) {
+            if (Object.prototype.hasOwnProperty.call(HOST_ACTIONS, name)) {
+                HOST_ACTIONS[name]();
+            }
+        },
         handlePrimaryCreateAction: function() {
             if (state.pendingMigration && state.pendingMigration.hasPendingChanges) {
                 this.quickCreatePendingMigration();
@@ -1651,14 +1645,6 @@
     window.escapeHtml = escapeHtml;
     window.escapeJs = escapeJs;
     window.escapeCss = escapeCss;
-
-    // Close export dropdown and pro popover when clicking outside
-    document.addEventListener('click', function(e) {
-        if (!e.target.closest('.export-dropdown-container')) {
-            var dd = document.getElementById('export-dropdown');
-            if (dd) dd.classList.remove('visible');
-        }
-    });
 
     console.log('[App] SQL Migration Visualizer initialized');
 })();

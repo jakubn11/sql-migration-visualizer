@@ -90,13 +90,15 @@ Versions compare part by part, as in Flyway (`1.2` < `1.10` < `2`), and `1.0` is
 
 ## Usage
 
-Open the **SQL Migrations** panel at the bottom of the IDE. The plugin scans your project on open and after every file save. Migrations in a folder the scan skips (under `build/`, a dot-folder, or outside the project) can be added under **Settings → Tools → SQL Migration Visualizer → Additional migration directories**. Their migrations open from the panel like any other; one outside the project is read-only there, so it has no Edit, Delete or Renumber. A folder outside the project is watched like the project itself, so a `git pull` there updates the timeline, and **Refresh** reads it from disk. Deleting, renumbering, editing or creating a migration from the panel can be undone with **Edit → Undo** (⌘Z).
+Open the **SQL Migrations** panel at the bottom of the IDE. The plugin scans your project on open and after every file save. Migrations in a folder the scan skips (under `build/`, a dot-folder, or outside the project) can be added under **Settings → Tools → SQL Migration Visualizer → Additional migration directories**. Their migrations open from the panel like any other; one outside the project is read-only there, so it has no Edit, Delete or Renumber. A folder outside the project is watched like the project itself, so a `git pull` there updates the timeline, and **Refresh** (in the tool window's title bar) reads it from disk. Deleting, renumbering, editing or creating a migration from the panel can be undone with **Edit → Undo** (⌘Z).
+
+**Risk:** every version is scored by the risk analyser. A red or amber mark on a timeline dot flags a high- or moderate-risk migration, and the selected version's detail opens with the reasons, such as a dropped column or a required column added without a default.
 
 **What the timeline models:** tables, their columns (name, type, nullability, default) and primary and foreign keys. Other schema statements, such as `CREATE INDEX`, `CREATE VIEW`, `CREATE TYPE` and triggers, are listed above a version's tables as not modelled, and stay in its **Raw SQL**.
 
 **Theme:** the panel follows the IDE. In a light or dark editor colour scheme it turns light or dark, and with the New UI's Dark or Light theme it also takes the IDE's own panel background, borders, UI font and editor font, so it reads as part of the IDE. A theme whose panel colour would leave the panel's text under WCAG AA contrast (Darcula, classic IntelliJ Light, some custom themes) keeps the plugin's own surfaces; the fonts still follow the IDE.
 
-**Export:** the toolbar's **Export** button offers **Schema as JSON** (every parsed version, as `schema-versions.json`) and **Schema as SQL** (the latest version's `CREATE TABLE` statements, as `schema-v<version>.sql`). The ER Diagram tab has its own **Export PNG**, which writes the rendered diagram to `er-diagram.png`. All three prompt with a native **Save As** dialog.
+**Export:** **Export Schema** in the tool window's title bar offers **Schema as JSON** (every parsed version, as `schema-versions.json`) and **Schema as SQL** (the latest version's `CREATE TABLE` statements, as `schema-v<version>.sql`). The ER Diagram tab has its own **Export PNG**, which writes the rendered diagram to `er-diagram.png`. All three prompt with a native **Save As** dialog.
 
 **Create Migration dialog:**
 
@@ -118,7 +120,7 @@ Open the **SQL Migrations** panel at the bottom of the IDE. The plugin scans you
 | Plugin panel is missing | Open **View → Tool Windows → SQL Migrations** or reopen the project. |
 | Panel shows a message about JCEF instead of the timeline | The IDE is running on a Java runtime without JCEF, the embedded browser the panel is drawn with. Run **Help → Find Action → Choose Boot Java Runtime for the IDE**, pick a JetBrains Runtime **with JCEF**, and restart. |
 | Every migration's change appears twice (e.g. a column added twice) | The timeline starts from your schema files, but they already include the migrations (as SQLDelight `.sq` files do). Open **Settings → Tools → SQL Migration Visualizer**, click **Reset Cached Baseline**, and answer **From an empty database** when asked where the migration history starts. |
-| Changes not reflected | Click **Refresh** in the panel toolbar or re-save a migration file. |
+| Changes not reflected | Click **Refresh** in the tool window's title bar or re-save a migration file. |
 
 ## Local Development
 

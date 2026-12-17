@@ -10,81 +10,25 @@
 </head>
 <body>
     <div id="app">
-        <header id="main-header">
-            <div class="header-left">
-                <div class="logo-area">
-                    <img class="logo-icon-image" src="data:image/png;base64,{{headerIconBase64}}" width="24" height="24" alt="" aria-hidden="true">
-                </div>
-                <div class="header-copy">
-                    <div class="header-title-row">
-                        <h1>SQL Migration Visualizer</h1>
-                    </div>
-                    <p class="header-subtitle">Explore schema history, compare migrations, and catch migration drift before it lands.</p>
-                </div>
-            </div>
-            <div class="header-right">
-                <button class="btn btn-primary btn-sm" id="btn-create-migration" title="Create new migration file" onclick="window.AppActions && window.AppActions.handlePrimaryCreateAction()">
-                    <svg id="btn-create-migration-icon" viewBox="0 0 24 24" width="14" height="14"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/></svg>
-                    <span id="btn-create-migration-label">Create Migration</span>
+        <header id="app-toolbar">
+            <nav id="tab-bar" role="tablist" aria-label="Views">
+                <button class="tab active" data-tab="timeline" role="tab">Timeline</button>
+                <button class="tab" data-tab="diff" role="tab">Schema Diff</button>
+                <button class="tab" data-tab="er-diagram" role="tab">ER Diagram</button>
+                <button class="tab" data-tab="validation" role="tab">
+                    Validation
+                    <span class="badge" id="validation-badge" hidden>0</span>
                 </button>
-                <div class="export-dropdown-container">
-                    <button class="btn btn-ghost" id="btn-export" title="Export" onclick="document.getElementById('export-dropdown').classList.toggle('visible')">
-                        <svg viewBox="0 0 24 24" width="16" height="16"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z" fill="currentColor"/></svg>
-                        <span>Export</span>
-                    </button>
-                    <div id="export-dropdown" class="export-dropdown">
-                        <div class="export-dropdown-item" onclick="window.ExportModule && window.ExportModule.exportSchemaAsJson(); document.getElementById('export-dropdown').classList.remove('visible')">
-                            <svg viewBox="0 0 24 24" width="14" height="14"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 9V3.5L18.5 9H13z" fill="currentColor"/></svg>
-                            Schema as JSON
-                        </div>
-                        <div class="export-dropdown-item" onclick="window.ExportModule && window.ExportModule.exportSchemaAsSql(); document.getElementById('export-dropdown').classList.remove('visible')">
-                            <svg viewBox="0 0 24 24" width="14" height="14"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 9V3.5L18.5 9H13z" fill="currentColor"/></svg>
-                            Schema as SQL
-                        </div>
-                    </div>
-                </div>
-                <button class="btn btn-ghost" id="btn-refresh" title="Refresh migrations">
-                    <svg viewBox="0 0 24 24" width="16" height="16"><path d="M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z" fill="currentColor"/></svg>
-                    <span>Refresh</span>
-                </button>
-            </div>
-        </header>
-
-        <section id="utility-bar" class="collapsible-section">
-            <div class="section-collapsed-indicator">Search &amp; stats</div>
-            <div class="utility-search-group">
+            </nav>
+            <div class="toolbar-trailing">
+                <span class="stats" id="stats-bar" hidden></span>
                 <div class="search-container">
-                    <svg class="search-icon" viewBox="0 0 24 24" width="14" height="14"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" fill="currentColor"/></svg>
-                    <input type="text" id="search-input" placeholder="Search tables, columns..." class="search-input">
+                    <svg class="search-icon" viewBox="0 0 24 24" width="13" height="13"><path d="M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z" fill="currentColor"/></svg>
+                    <input type="text" id="search-input" placeholder="Search tables, columns..." class="search-input" aria-label="Search tables and columns">
                     <div id="search-results" class="search-results" style="display:none"></div>
                 </div>
             </div>
-            <div class="stats" id="stats-bar">
-                <span class="stat-item" id="stat-versions"><span class="stat-num">0</span><span class="stat-label">Versions</span></span>
-                <span class="stat-item" id="stat-tables"><span class="stat-num">0</span><span class="stat-label">Tables</span></span>
-                <span class="stat-item" id="stat-migrations"><span class="stat-num">0</span><span class="stat-label">Migrations</span></span>
-            </div>
-        </section>
-
-        <nav id="tab-bar">
-            <button class="tab active" data-tab="timeline">
-                <svg viewBox="0 0 24 24" width="16" height="16"><path d="M23 8c0 1.1-.9 2-2 2-.18 0-.35-.02-.51-.07l-3.56 3.55c.05.16.07.34.07.52 0 1.1-.9 2-2 2s-2-.9-2-2c0-.18.02-.36.07-.52l-2.55-2.55c-.16.05-.34.07-.52.07s-.36-.02-.52-.07l-4.55 4.56c.05.16.07.33.07.51 0 1.1-.9 2-2 2s-2-.9-2-2 .9-2 2-2c.18 0 .35.02.51.07l4.56-4.55C8.02 9.36 8 9.18 8 9c0-1.1.9-2 2-2s2 .9 2 2c0 .18-.02.36-.07.52l2.55 2.55c.16-.05.34-.07.52-.07s.36.02.52.07l3.55-3.56C19.02 8.35 19 8.18 19 8c0-1.1.9-2 2-2s2 .9 2 2z" fill="currentColor"/></svg>
-                Timeline
-            </button>
-            <button class="tab" data-tab="diff">
-                <svg viewBox="0 0 24 24" width="16" height="16"><path d="M9 14h6v-2H9v2zm-2 4h10v-2H7v2zm0-8h10V8H7v2zm-2 8V4h14v14H5zm0 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2z" fill="currentColor"/></svg>
-                Schema Diff
-            </button>
-            <button class="tab" data-tab="er-diagram">
-                <svg viewBox="0 0 24 24" width="16" height="16"><path d="M22 13h-8v-2h8v2zm0-6h-8v2h8V7zm-8 10h8v-2h-8v2zm-2-8v6c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V9c0-1.1.9-2 2-2h6c1.1 0 2 .9 2 2zm-1.5 0c0-.28-.22-.5-.5-.5H4c-.28 0-.5.22-.5.5v6c0 .28.22.5.5.5h6c.28 0 .5-.22.5-.5V9z" fill="currentColor"/></svg>
-                ER Diagram
-            </button>
-            <button class="tab" data-tab="validation">
-                <svg viewBox="0 0 24 24" width="16" height="16"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" fill="currentColor"/></svg>
-                Validation
-                <span class="badge" id="validation-badge" style="display:none">0</span>
-            </button>
-        </nav>
+        </header>
 
         <section id="migration-suggestion-banner" class="collapsible-section" style="display:none">
             <div class="section-collapsed-indicator">Pending migration</div>
@@ -170,6 +114,7 @@
                             </button>
                         </div>
                     </div>
+                    <div id="schema-detail-risk" class="version-risk" role="note" hidden></div>
                     <div class="schema-legend" aria-label="Schema legend">
                         <span class="schema-legend-title">Legend</span>
                         <span class="schema-legend-item"><span class="col-pk">PK</span><span class="schema-legend-text">Primary key</span></span>

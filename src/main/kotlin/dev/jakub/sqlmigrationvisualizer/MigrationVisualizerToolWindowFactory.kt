@@ -2,6 +2,7 @@ package dev.jakub.sqlmigrationvisualizer
 
 import dev.jakub.sqlmigrationvisualizer.services.VisualizerPanelManager
 import dev.jakub.sqlmigrationvisualizer.ui.VisualizerPanel
+import com.intellij.openapi.actionSystem.ActionManager
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.wm.ToolWindow
@@ -27,6 +28,14 @@ class MigrationVisualizerToolWindowFactory : ToolWindowFactory, DumbAware {
     }
 
     companion object {
+        /** Shown in the tool window's title bar, in this order; registered in plugin.xml. */
+        private val TITLE_ACTION_IDS = listOf(
+            "SqlMigrationVisualizer.CreateMigration",
+            "SqlMigrationVisualizer.Refresh",
+            "SqlMigrationVisualizer.Export",
+            "SqlMigrationVisualizer.Settings"
+        )
+
         fun getPanel(project: Project): VisualizerPanel? =
             project.getService(VisualizerPanelManager::class.java).getPanel()
     }
@@ -50,6 +59,9 @@ class MigrationVisualizerToolWindowFactory : ToolWindowFactory, DumbAware {
             }
         )
         toolWindow.contentManager.addContent(content)
+
+        val actionManager = ActionManager.getInstance()
+        toolWindow.setTitleActions(TITLE_ACTION_IDS.mapNotNull(actionManager::getAction))
     }
 
     private fun updateIcons(project: Project, toolWindow: ToolWindow, content: com.intellij.ui.content.Content) {

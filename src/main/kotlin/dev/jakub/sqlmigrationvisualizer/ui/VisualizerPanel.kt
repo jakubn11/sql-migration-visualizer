@@ -32,7 +32,6 @@ import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
-import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
 import javax.swing.JComponent
 import javax.swing.JPanel
@@ -242,8 +241,7 @@ class VisualizerPanel(
             "erDiagramJs" to loadResource("/web/er-diagram.js"),
             "searchJs" to loadResource("/web/search.js"),
             "exportJs" to loadResource("/web/export.js"),
-            "createMigrationJs" to loadResource("/web/create-migration.js"),
-            "headerIconBase64" to loadBinaryResourceBase64("/icons/panelIcon.png")
+            "createMigrationJs" to loadResource("/web/create-migration.js")
         )
 
         // Single pass, so injected CSS/JS is never itself rescanned for placeholders.
@@ -262,12 +260,6 @@ class VisualizerPanel(
             ?: "/* Resource not found: $path */"
     }
 
-    private fun loadBinaryResourceBase64(path: String): String {
-        return javaClass.getResourceAsStream(path)
-            ?.use { Base64.getEncoder().encodeToString(it.readBytes()) }
-            ?: ""
-    }
-
     fun onSettingsChanged() {
         val bridge = bridge ?: return
         bridge.pushSettings(settings.state)
@@ -277,6 +269,13 @@ class VisualizerPanel(
 
     fun syncPendingMigrationSuggestion() {
         bridge?.pushPendingMigrationSuggestion(schemaChangePromptService.getPendingMigrationSuggestion())
+    }
+
+    /** False when the IDE has no JCEF: the panel then only shows a message. */
+    val hasWebUi: Boolean get() = bridge != null
+
+    fun runPanelAction(action: PanelAction) {
+        bridge?.runPanelAction(action)
     }
 
     fun openPendingMigrationComposer() {
