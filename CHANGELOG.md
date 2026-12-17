@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Each version shows its migration risk.** The risk analyser has always scored every migration, but only a pending migration showed the result. A timeline dot now carries a red (high) or amber (moderate) mark, its tooltip gives the headline, and the selected version's detail opens with a banner: the risk, its headline and up to three reasons, such as a required column added without a default.
+
+### Changed
+- **One toolbar row instead of three.** The header with the logo and tagline, the search-and-stats row and the tab bar are now a single 34 px row: tabs on the left, the counts and search on the right. **New Migration**, **Refresh**, **Export Schema** (JSON or SQL) and **Settings** moved to the tool window's title bar as icon actions, where IntelliJ keeps a tool window's own actions; they are also in **Find Action**. In a 400 px tool window about 200 px more of the schema is visible.
+- **Buttons and fields are IDE-sized.** Controls are 28 px tall (24 px small) with 6 px corners, the primary button is a solid accent colour instead of a gradient, and buttons no longer lift on hover. The counts read "5 versions · 4 tables" and are hidden until a migration is found, so a new project no longer shows "0 versions".
+
 ## [1.7.0] - 2026-12-17
 
 ### Added

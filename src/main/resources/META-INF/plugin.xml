@@ -52,6 +52,33 @@
                 description="Re-scan the project for migration files"
                 icon="AllIcons.Actions.Refresh"/>
 
+        <action id="SqlMigrationVisualizer.CreateMigration"
+                class="dev.jakub.sqlmigrationvisualizer.actions.CreateMigrationAction"
+                text="New Migration"
+                description="Create a migration file, or the suggested one when schema changes are pending"
+                icon="AllIcons.General.Add"/>
+
+        <group id="SqlMigrationVisualizer.Export"
+               text="Export Schema"
+               description="Export the latest schema"
+               popup="true"
+               icon="AllIcons.ToolbarDecorator.Export">
+            <action id="SqlMigrationVisualizer.ExportJson"
+                    class="dev.jakub.sqlmigrationvisualizer.actions.ExportSchemaJsonAction"
+                    text="Schema as JSON"
+                    description="Export the latest schema as JSON"/>
+            <action id="SqlMigrationVisualizer.ExportSql"
+                    class="dev.jakub.sqlmigrationvisualizer.actions.ExportSchemaSqlAction"
+                    text="Schema as SQL"
+                    description="Export the latest schema as CREATE TABLE statements"/>
+        </group>
+
+        <action id="SqlMigrationVisualizer.Settings"
+                class="dev.jakub.sqlmigrationvisualizer.actions.OpenVisualizerSettingsAction"
+                text="SQL Migration Visualizer Settings"
+                description="Open the plugin's settings"
+                icon="AllIcons.General.Settings"/>
+
         <action id="SqlMigrationVisualizer.Validate"
                 class="dev.jakub.sqlmigrationvisualizer.actions.ValidateMigrationsAction"
                 text="Validate Migrations"

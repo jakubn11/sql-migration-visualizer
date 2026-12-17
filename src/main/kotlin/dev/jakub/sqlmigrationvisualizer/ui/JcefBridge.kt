@@ -568,6 +568,14 @@ class JcefBridge(
         )
     }
 
+    /** Runs one of the panel's own actions, for the tool window's title bar. */
+    fun runPanelAction(action: PanelAction) {
+        executeJavaScript(
+            "window.AppActions && window.AppActions.runHostAction(${action.jsName.asJsStringLiteral()});",
+            "bridge://panel-action"
+        )
+    }
+
     fun openPendingMigrationComposer() {
         executeJavaScript(
             "window.AppActions && window.AppActions.openMigrationComposer();",

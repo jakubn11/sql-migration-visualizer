@@ -8,6 +8,19 @@
     'use strict';
 
     const MAX_CONNECTOR_STAGGER_STEPS = 12;
+    const MAX_RISK_ITEMS = 3;
+
+    // A version's own risk; the baseline and old payloads have none and read as LOW.
+    function riskLevelOf(version) {
+        const level = version && version.risk && version.risk.level ? String(version.risk.level).toUpperCase() : 'LOW';
+        return level === 'HIGH' || level === 'MEDIUM' ? level : 'LOW';
+    }
+
+    function riskTitle(risk) {
+        const level = risk && risk.level ? String(risk.level).toUpperCase() : 'LOW';
+        const label = level === 'HIGH' ? 'High risk' : 'Moderate risk';
+        return risk && risk.headline ? label + ': ' + risk.headline : label;
+    }
 
     const TimelineModule = {
         render: function(state) {
@@ -64,7 +77,9 @@
             track.innerHTML = '';
             displayVersions.forEach((version, index) => {
                 const node = document.createElement('div');
-                node.className = 'timeline-node' + (index === state.selectedVersion ? ' selected' : '');
+                const riskLevel = riskLevelOf(version);
+                node.className = 'timeline-node' + (index === state.selectedVersion ? ' selected' : '') +
+                    (riskLevel !== 'LOW' ? ' risk-' + riskLevel.toLowerCase() : '');
                 node.dataset.index = index;
 
                 let dotClass = 'timeline-dot';
@@ -90,7 +105,8 @@
                 else if (dotText.length === 4) dotClass += ' is-version-medium';
 
                 node.innerHTML = `
-                    <div class="${dotClass}" title="${isTimestamp ? 'Migration ' + migrationOrdinal + ', version ' : 'Version '}${escapeHtml(versionStr)}">${escapeHtml(dotText)}</div>
+                    <div class="${dotClass}" title="${isTimestamp ? 'Migration ' + migrationOrdinal + ', version ' : 'Version '}${escapeHtml(versionStr)}${riskLevel !== 'LOW' ? ' · ' + escapeHtml(riskTitle(version.risk)) : ''}">${escapeHtml(dotText)}</div>
+                    ${riskLevel !== 'LOW' ? `<span class="timeline-risk-flag" aria-label="${escapeHtml(riskTitle(version.risk))}">!</span>` : ''}
                     <div class="timeline-label">
                         <div class="timeline-version">${version.migrationFile ? escapeHtml(version.migrationFile.fileName) : 'Baseline'}</div>
                     </div>
@@ -127,6 +143,32 @@
             }
         },
 
+        renderRisk: function(version) {
+            const container = document.getElementById('schema-detail-risk');
+            if (!container) return;
+            const level = riskLevelOf(version);
+            if (level === 'LOW') {
+                container.hidden = true;
+                container.innerHTML = '';
+                return;
+            }
+            const risk = version.risk;
+            const items = Array.isArray(risk.items) ? risk.items : [];
+            const shown = items.slice(0, MAX_RISK_ITEMS);
+            const more = items.length - shown.length;
+            container.className = 'version-risk version-risk-' + level.toLowerCase();
+            container.innerHTML = `
+                <span class="risk-badge risk-badge-${level.toLowerCase()}">${level === 'HIGH' ? 'High risk' : 'Moderate risk'}</span>
+                <div class="version-risk-copy">
+                    <strong class="version-risk-headline">${escapeHtml(risk.headline || '')}</strong>
+                    ${shown.length > 0 ? `<ul class="version-risk-items">${shown.map(function(item) {
+                        return '<li><span class="version-risk-item-title">' + escapeHtml(item.title) + '</span> ' + escapeHtml(item.detail) + '</li>';
+                    }).join('')}${more > 0 ? '<li class="version-risk-more">and ' + more + ' more</li>' : ''}</ul>` : ''}
+                </div>
+            `;
+            container.hidden = false;
+        },
+
         hidePreview: function(previewEl) {
             if (!previewEl) return;
             previewEl.style.display = 'none';
@@ -150,6 +192,7 @@
             let hasVisibleHistoryPanel = false;
 
             title.textContent = version.migrationFile ? version.migrationFile.fileName : 'Baseline schema';
+            this.renderRisk(version);
 
             // A migration from an Additional directory outside the project is shown and opened,
             // never written: Edit and Delete would only fail.
