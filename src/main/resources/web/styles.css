@@ -3682,9 +3682,84 @@ code {
     --inspector-width: 320px;
 }
 
+/* Narrow, as when docked at the side: History stacks above the view instead of beside it. */
 #app.very-compact {
-    --history-width: 196px;
-    --inspector-width: 100%;
+    --stage-left: var(--panel-gap);
+    --stack-history: clamp(150px, 38%, 340px);
+    --stack-top: calc(2 * var(--panel-gap) + var(--stack-history));
+}
+
+#app.very-compact.history-collapsed {
+    --stack-top: calc(2 * var(--panel-gap) + var(--control-height));
+}
+
+#app.very-compact #history {
+    right: var(--panel-gap);
+    bottom: auto;
+    width: auto;
+    height: var(--stack-history);
+    overflow-y: auto;
+}
+
+/* Stacked, History scrolls as a whole, so the pending card can't push its list off the panel. */
+#app.very-compact #timeline-container {
+    flex: none;
+    overflow: visible;
+}
+
+#app.very-compact #history .search-results {
+    position: fixed;
+    top: calc(var(--panel-gap) + 2 * var(--panel-padding) + 66px);
+    left: calc(2 * var(--panel-gap));
+    right: calc(2 * var(--panel-gap));
+    width: auto;
+}
+
+#app.very-compact.very-short {
+    --stack-history: 50%;
+}
+
+#app.very-compact .inspector,
+#app.very-compact .diff-sheet,
+#app.very-compact #timeline-empty {
+    top: var(--stack-top);
+    left: var(--panel-gap);
+    right: var(--panel-gap);
+    width: auto;
+    max-width: none;
+}
+
+#app.very-compact .history-head,
+#app.ultra-short .history-head {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+}
+
+#app.very-compact .history-title-row,
+#app.ultra-short .history-title-row {
+    flex: 1 0 100%;
+}
+
+#app.very-compact #history .search-container,
+#app.ultra-short #history .search-container {
+    flex: 1 1 140px;
+    width: auto;
+}
+
+#app.very-compact .history-filter,
+#app.ultra-short .history-filter {
+    flex: 0 0 auto;
+    width: auto;
+}
+
+#app.very-compact .history-filter .segmented-control-btn,
+#app.ultra-short .history-filter .segmented-control-btn {
+    padding: 0 8px;
+}
+
+#app.very-compact .history-hint {
+    display: none;
 }
 
 #app.compact-width #dock .er-zoom-controls,
@@ -3703,10 +3778,6 @@ code {
     --history-width: 168px;
 }
 
-#app.very-compact #history {
-    bottom: var(--stage-bottom);
-}
-
 #app.very-compact #dock {
     left: var(--panel-gap);
     right: var(--panel-gap);
@@ -3715,9 +3786,19 @@ code {
     justify-content: center;
 }
 
+#app.ultra-compact #dock {
+    justify-content: flex-start;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
 #app.ultra-compact #dock .tab {
     padding: 0 6px;
     font-size: var(--text-sm);
+}
+
+#app.ultra-compact #dock .dock-new {
+    margin-left: auto;
 }
 
 #app.very-short {
@@ -3751,4 +3832,61 @@ code {
 /* In Diff the highlighted rows are the range; the keyboard position only shows while History has focus. */
 #app[data-mode="diff"] #timeline-track:not(:focus-within) .history-row.current {
     box-shadow: none;
+}
+
+/* Very short: History keeps its list visible, the pending card is one line of copy. */
+#app.ultra-short {
+    --panel-gap: 6px;
+    --panel-padding: 8px;
+    --dock-height: 34px;
+}
+
+#app.ultra-short .history-title-row .stats,
+#app.ultra-short .history-hint,
+#app.ultra-short #migration-suggestion-text {
+    display: none;
+}
+
+#app.ultra-short .pending-card-top .risk-badge,
+#app.very-compact.very-short .pending-card-top .risk-badge {
+    display: none !important;
+}
+
+#app.very-compact.very-short #migration-suggestion-text,
+#app.very-compact.very-short .migration-suggestion-meta {
+    display: none;
+}
+
+#app.ultra-short .pending-card,
+#app.very-compact.very-short .pending-card {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 8px;
+}
+
+#app.ultra-short #migration-suggestion-title,
+#app.very-compact.very-short #migration-suggestion-title {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+#app.ultra-short .pending-card-actions,
+#app.very-compact.very-short .pending-card-actions {
+    margin-top: 0;
+}
+
+#app.ultra-short .history-row {
+    min-height: 30px;
+}
+
+#app.ultra-short.very-compact {
+    --stack-history: 46%;
+}
+
+#dock .tab,
+#dock #tab-bar,
+#dock .export-menu-wrap {
+    flex: none;
 }

@@ -285,6 +285,7 @@
             appRoot.classList.toggle('ultra-compact', width <= 460);
             appRoot.classList.toggle('short-height', height <= 780);
             appRoot.classList.toggle('very-short', height <= 620);
+            appRoot.classList.toggle('ultra-short', height <= 340);
 
             closeAllVersionDropdowns();
             updateStageInsets();
@@ -491,6 +492,7 @@
         };
         const history = visible(document.getElementById('history'));
         if (history && history.height > box.height * 0.5) insets.left = history.right - box.left;
+        else if (history && history.width > box.width * 0.5) insets.top = history.bottom - box.top;
         const side = visible(document.querySelector('.panel.inspector.active'));
         if (side && side.height > box.height * 0.5) insets.right = box.right - side.left;
         const dock = visible(document.getElementById('dock'));
