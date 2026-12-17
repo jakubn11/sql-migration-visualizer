@@ -1,7 +1,7 @@
 <idea-plugin>
     <id>dev.jakub.sqlmigrationvisualizer</id>
     <name>SQL Migration Visualizer</name>
-    <vendor email="jakubnl94@gmail.com" url="https://github.com/jakubn11/sql-migration-visualizer">Schema Tools</vendor>
+    <vendor email="jakubnl94@gmail.com" url="https://github.com/jakubn11/sql-migration-visualizer">Jakub Neděla</vendor>
 
     <description><![CDATA[
     <h2>SQL Migration Visualizer</h2>
@@ -12,11 +12,16 @@
     <ul>
         <li><b>Timeline View</b> — Browse every schema version with table counts, change summaries, and source actions</li>
         <li><b>Schema Diff</b> — Compare versions to see added, removed, and modified tables and columns</li>
-        <li><b>ER Diagram</b> — Inspect relationships visually with zoom and draggable tables</li>
+        <li><b>ER Diagram</b> — Inspect relationships visually, with zoom and click-drag panning</li>
         <li><b>Migration Validation</b> — Catch gaps, duplicates, invalid alters, and inconsistent history</li>
         <li><b>Pending Migration Suggestions</b> — Detect saved schema SQL changes and prompt you to review a migration draft</li>
         <li><b>Create, Edit, and Delete</b> — Manage migration files without leaving the IDE</li>
     </ul>
+    <p>
+        <a href="https://jakubn11.github.io/sql-migration-visualizer/">Website &amp; live demo</a> ·
+        <a href="https://github.com/jakubn11/sql-migration-visualizer">Source code</a> ·
+        <a href="https://github.com/jakubn11/sql-migration-visualizer/issues">Issue tracker</a>
+    </p>
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>

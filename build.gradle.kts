@@ -44,7 +44,7 @@ intellijPlatform {
         }
 
         vendor {
-            name = "Schema Tools"
+            name = "Jakub Neděla"
             email = "jakubnl94@gmail.com"
             url = "https://github.com/jakubn11/sql-migration-visualizer"
         }
@@ -59,6 +59,10 @@ intellijPlatform {
                 )
             }
         }
+    }
+
+    publishing {
+        token = providers.environmentVariable("PUBLISH_TOKEN")
     }
 
     pluginVerification {
