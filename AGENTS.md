@@ -110,7 +110,7 @@ Every settings field, its type and default — in [docs/implementation-notes.md]
 - `pushValidationData(result)` → `window.__onValidationData`
 - `pushSettings(state)` → `window.__onSettingsChanged`
 - `pushPendingMigrationSuggestion(suggestion)` → `window.__onPendingMigrationData`
-- `pushTheme(isDark)`, `pushMigrationDirectory()`
+- `pushTheme(appearance)` — `data-theme` plus the IDE's panel colours and fonts as CSS custom properties on `<html>` (`IdeAppearance.cssVariables()`; the surfaces are adopted only when every brand text colour keeps 4.5:1 on them), `pushMigrationDirectory()`
 
 **JS → Kotlin** (query handlers, all registered as `window.__bridge.*`):
 `openFile`, `requestRefresh`, `generateMigration`, `saveMigration`, `saveFile`, `createMigration`, `browseDirectory`, `deleteMigration`, `renumberMigration`, `saveErLayout`, `dismissPendingMigration`, `openRelatedSchemaSource`, `saveDiffSelection`
@@ -178,7 +178,7 @@ The key CSS tokens and their values — in [docs/implementation-notes.md](docs/i
 - **No JS framework** — all UI is vanilla JS with DOM manipulation.
 - **Pills / chips / tags / badges** (status pills, version chips, change chips, risk badges, etc.) must use `display: inline-flex; align-items: center; justify-content: center; line-height: 1`. Plain `<span>` with `padding` + `min-height` leaves text baseline-aligned and looks off-center, especially when `letter-spacing` or `text-transform: uppercase` is in play. Always centered on both axes.
 - **Use status colors consistently**: `--color-success` for added/created, `--color-error` for removed/dropped, `--color-warning` for modified/at-risk, `--accent-primary` for informational/baseline. Don't introduce new green/red/yellow tokens — extend the existing ones via `color-mix(in srgb, … X%, transparent)` for tints.
-- **Never put `color: white` on a `--color-*` status background.** In dark theme those tokens are light pastels meant for *foreground* use, so white on them lands around 1.6–2.0:1. Use `var(--text-inverse)` — it flips to near-black in dark theme and white in light theme, keeping both above the WCAG AA 4.5:1 floor. Literal white is only correct on genuinely dark fills like `--accent-gradient` or the `.btn-danger` gradient.
+- **Never put `color: white` on a `--color-*` status background.** In dark theme those tokens are light pastels meant for *foreground* use, so white on them lands around 1.6–2.0:1. Use `var(--text-inverse)` — it flips to near-black in dark theme and white in light theme, keeping both above the WCAG AA 4.5:1 floor. Text on `--accent-gradient` uses `var(--on-accent)`: the dark theme's gradient is light (white on it is about 2:1). Literal white is only correct on genuinely dark fills like the `.btn-danger` gradient.
 - **Canvas (ER diagram) draw order**: stroke a shape's border *last*. A canvas stroke straddles its path, so any fill painted afterwards (e.g. the table header) covers the inner half and the border silently renders at half width there.
 - **Hide zero-count summary chips** instead of showing `0 errors · 0 warnings · 0 info` rows — render only non-zero pills. If everything's zero, skip the summary container entirely.
 - **Status badges**: `.added` (green) and `.baseline` (blue) are semantically distinct — don't reuse `--color-success` for both.
@@ -189,6 +189,7 @@ The key CSS tokens and their values — in [docs/implementation-notes.md](docs/i
 - **Buttons** must use the `.btn` base class plus a variant (`.btn-primary` for the single primary action per surface, `.btn-ghost` for secondary actions, `.btn-danger` for destructive). Don't add one-off button styles like `#some-id { color: var(--accent-primary) }` — every button on a row should look like a member of the same family.
 - **Disabled buttons** rely on the global `.btn:disabled` / `.btn[disabled]` rule (opacity 0.55 + saturation drop + `pointer-events: none`). Use this for in-flight async actions; the existing renderer typically replaces the button anyway, so don't manually re-enable.
 - **ER diagram**: zoom is button-only (`+`, `−`, Fit). Click-drag the canvas to pan. Table dragging and wheel zoom are intentionally disabled. The `#panel-er-diagram` panel has `overflow: hidden` so the canvas (sized from its own `getBoundingClientRect`) can't trigger panel scrollbars.
+- **Surfaces come from the IDE when they can.** `--bg-*`, `--border-*`, `--text-muted`, `--accent-primary(-hover)` and the fonts (`--ide-font-sans`, `--ide-font-mono`) may be overridden inline on `<html>` by `pushTheme`. Never paint a surface with a literal colour — derive it from those tokens — or it ignores both the light theme and the IDE's colours. A canvas reads them with `getComputedStyle`.
 - **Responsive breakpoints** are handled via `#app.compact-width` (≤860px), `#app.very-compact` (≤620px), `#app.short-height` (≤780px), `#app.ultra-compact` (≤460px), and `#app.very-short` (≤620px height) class toggles set by `updateResponsiveLayout()` in `app.js`.
 
 ## Platform Target

@@ -22,12 +22,15 @@ import com.intellij.openapi.vfs.VirtualFileManager
 import com.intellij.openapi.vfs.newvfs.BulkFileListener
 import com.intellij.openapi.vfs.newvfs.events.VFileEvent
 import com.intellij.ide.ui.LafManagerListener
+import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
 import com.intellij.util.Alarm
 import com.intellij.util.concurrency.AppExecutorUtil
+import com.intellij.util.ui.JBFont
 import com.intellij.util.ui.JBUI
+import com.intellij.util.ui.UIUtil
 import java.awt.BorderLayout
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicLong
@@ -94,11 +97,11 @@ class VisualizerPanel(
             val applicationBus = ApplicationManager.getApplication().messageBus.connect(this)
             applicationBus.subscribe(
                 LafManagerListener.TOPIC,
-                LafManagerListener { jcefBridge.pushTheme(isIdeUsingDarkTheme()) }
+                LafManagerListener { jcefBridge.pushTheme(currentAppearance()) }
             )
             applicationBus.subscribe(
                 EditorColorsManager.TOPIC,
-                EditorColorsListener { jcefBridge.pushTheme(isIdeUsingDarkTheme()) }
+                EditorColorsListener { jcefBridge.pushTheme(currentAppearance()) }
             )
             project.messageBus.connect(this).subscribe(
                 VirtualFileManager.VFS_CHANGES,
@@ -120,8 +123,15 @@ class VisualizerPanel(
         }
     }
 
-    private fun isIdeUsingDarkTheme(): Boolean {
-        return EditorColorsManager.getInstance().isDarkEditor
+    private fun currentAppearance(): IdeAppearance {
+        val colorsManager = EditorColorsManager.getInstance()
+        return IdeAppearance(
+            isDark = colorsManager.isDarkEditor,
+            panelBackground = UIUtil.getPanelBackground(),
+            border = JBColor.border(),
+            uiFontFamily = JBFont.label().family,
+            editorFontFamily = colorsManager.globalScheme.editorFontName,
+        )
     }
 
     /**
@@ -131,7 +141,7 @@ class VisualizerPanel(
         val htmlContent = buildFullHtml()
         browser.loadHTML(htmlContent)
         bridge.injectBridge()
-        bridge.pushTheme(isIdeUsingDarkTheme())
+        bridge.pushTheme(currentAppearance())
         bridge.pushSettings(settings.state)
     }
 

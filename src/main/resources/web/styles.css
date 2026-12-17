@@ -29,9 +29,10 @@
 
     --text-primary: #EEF4FF;
     --text-secondary: #C4CEE0;
-    --text-muted: #8793A9;
+    --text-muted: #8B97AD;
     --text-accent: #8ABBFF;
     --text-inverse: #0E131A;
+    --on-accent: #0E131A;
     --editor-input-ghost: rgba(238, 244, 255, 0.01);
 
     /* Borders */
@@ -44,7 +45,7 @@
     --shadow-md: 0 10px 24px rgba(3, 8, 15, 0.28);
     --shadow-lg: 0 18px 42px rgba(3, 8, 15, 0.34);
     --shadow-glow: 0 0 24px color-mix(in srgb, var(--accent-primary) 18%, transparent);
-    --shadow-glow-strong: 0 0 34px color-mix(in srgb, var(--accent-primary) 28.000000000000004%, transparent);
+    --shadow-glow-strong: 0 0 34px color-mix(in srgb, var(--accent-primary) 28%, transparent);
 
     /* Spacing */
     --space-xs: 4px;
@@ -91,8 +92,9 @@
     --transition-slow: 350ms cubic-bezier(0.4, 0, 0.2, 1);
 
     /* Typography */
-    --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    /* --ide-font-sans / --ide-font-mono are the IDE's UI and editor fonts, set by JcefBridge.pushTheme. */
+    --font-sans: var(--ide-font-sans, 'Inter'), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: var(--ide-font-mono, 'JetBrains Mono'), 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
 
     --text-xs: 10px;
     --text-sm: 11px;
@@ -127,8 +129,8 @@
     --accent-primary: #216BDB;
     --accent-primary-hover: #1A5BC0;
     --accent-secondary: #148E86;
-    --accent-tertiary: #5A9CFF;
-    --accent-gradient: linear-gradient(135deg, #148E86 0%, #216BDB 60%, #5A9CFF 100%);
+    --accent-tertiary: #2563C9;
+    --accent-gradient: linear-gradient(135deg, #117F78 0%, #216BDB 60%, #1A5BC0 100%);
     --accent-bg: rgba(33, 107, 219, 0.08);
     --accent-bg-hover: rgba(33, 107, 219, 0.14);
 
@@ -136,16 +138,17 @@
     --color-success-bg: rgba(10, 127, 80, 0.08);
     --color-warning: #A35F00;
     --color-warning-bg: rgba(163, 95, 0, 0.1);
-    --color-error: #CE3737;
-    --color-error-bg: rgba(206, 55, 55, 0.1);
+    --color-error: #C23030;
+    --color-error-bg: rgba(194, 48, 48, 0.1);
     --color-info: #216BDB;
     --color-info-bg: rgba(33, 107, 219, 0.08);
 
     --text-primary: #172233;
     --text-secondary: #506077;
-    --text-muted: #627187;
+    --text-muted: #5D6C82;
     --text-accent: #216BDB;
     --text-inverse: #FFFFFF;
+    --on-accent: #FFFFFF;
     --editor-input-ghost: rgba(23, 34, 51, 0.01);
 
     --border-default: #D6E0EC;
@@ -479,7 +482,7 @@ code {
 
 .btn-primary {
     background: var(--accent-gradient);
-    color: white;
+    color: var(--on-accent);
     border-color: rgba(138, 187, 255, 0.2);
     box-shadow: 0 14px 28px rgba(74, 131, 212, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
@@ -822,9 +825,9 @@ code {
     border: 1px solid var(--border-default);
     border-radius: var(--radius-xl);
     background:
-        radial-gradient(circle at top center, color-mix(in srgb, var(--accent-primary) 14.000000000000002%, transparent), transparent 58%),
-        linear-gradient(180deg, rgba(36, 45, 58, 0.92), rgba(27, 34, 45, 0.96));
-    box-shadow: 0 20px 50px rgba(0, 0, 0, 0.18);
+        radial-gradient(circle at top center, color-mix(in srgb, var(--accent-primary) 14%, transparent), transparent 58%),
+        linear-gradient(180deg, color-mix(in srgb, var(--bg-tertiary) 92%, transparent), color-mix(in srgb, var(--bg-secondary) 96%, transparent));
+    box-shadow: var(--shadow-lg);
 }
 
 .empty-state-card-large {
@@ -837,7 +840,7 @@ code {
     justify-content: center;
     padding: 4px 10px;
     border-radius: var(--radius-full);
-    background: color-mix(in srgb, var(--accent-primary) 14.000000000000002%, transparent);
+    background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
     border: 1px solid color-mix(in srgb, var(--accent-primary) 22%, transparent);
     color: var(--accent-primary);
     font-size: var(--text-xs);
@@ -902,7 +905,7 @@ code {
     z-index: 3;
     background:
         radial-gradient(circle at top center, color-mix(in srgb, var(--accent-primary) 16%, transparent), transparent 42%),
-        linear-gradient(180deg, rgba(19, 24, 33, 0.98), rgba(19, 24, 33, 0.9));
+        linear-gradient(180deg, color-mix(in srgb, var(--bg-primary) 98%, transparent), color-mix(in srgb, var(--bg-primary) 90%, transparent));
 }
 
 #timeline-hover-preview {
@@ -998,7 +1001,7 @@ code {
 .timeline-node.selected .timeline-dot {
     background: var(--accent-gradient);
     border-color: transparent;
-    color: white;
+    color: var(--on-accent);
     box-shadow: var(--shadow-glow-strong);
 }
 
@@ -1663,7 +1666,7 @@ code {
 }
 
 .column-row.focused {
-    background: color-mix(in srgb, var(--accent-primary) 14.000000000000002%, transparent);
+    background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
 }
 
 .column-row.removed-col .col-name,
@@ -1677,7 +1680,7 @@ code {
 .column-row.removed-col .col-pk,
 .column-row.removed-col .col-fk,
 .column-row.removed-col .col-nullable {
-    background: rgba(248, 113, 113, 0.12);
+    background: var(--color-error-bg);
 }
 
 .col-name {
@@ -1831,7 +1834,7 @@ code {
     background: var(--control-bg-quiet);
     border: 1px solid color-mix(in srgb, var(--accent-primary) 18%, var(--border-default));
     border-radius: var(--control-radius);
-    box-shadow: 0 18px 44px rgba(9, 7, 15, 0.32);
+    box-shadow: var(--shadow-lg);
     padding: 6px;
     z-index: 40;
     backdrop-filter: blur(14px);
@@ -2469,7 +2472,7 @@ code {
         color-mix(in srgb, var(--bg-secondary) 96%, var(--bg-primary));
     border: 1px solid color-mix(in srgb, var(--accent-primary) 18%, transparent);
     border-radius: var(--radius-xl);
-    box-shadow: 0 24px 50px rgba(3, 8, 15, 0.42);
+    box-shadow: var(--shadow-lg);
     z-index: 1000;
     backdrop-filter: blur(18px);
 }
@@ -2903,7 +2906,7 @@ code {
 
 #app.compact-width .tab.active {
     background: var(--accent-bg);
-    border-color: color-mix(in srgb, var(--accent-primary) 28.000000000000004%, transparent);
+    border-color: color-mix(in srgb, var(--accent-primary) 28%, transparent);
 }
 
 #app.compact-width .migration-suggestion-actions {
@@ -3323,7 +3326,7 @@ code {
     border: 1px solid var(--border-default);
     background: var(--bg-secondary);
     color: var(--text-primary);
-    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.28);
+    box-shadow: var(--shadow-md);
     opacity: 0;
     transform: translateY(8px);
     transition: opacity var(--transition-fast), transform var(--transition-fast);
@@ -3335,13 +3338,13 @@ code {
 }
 
 .toast-success {
-    border-color: color-mix(in srgb, var(--color-success) 28.000000000000004%, transparent);
-    background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 8%, transparent), rgba(30, 27, 40, 0.98));
+    border-color: color-mix(in srgb, var(--color-success) 28%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 8%, transparent), var(--bg-secondary));
 }
 
 .toast-info {
-    border-color: rgba(147, 197, 253, 0.24);
-    background: linear-gradient(180deg, rgba(147, 197, 253, 0.08), rgba(30, 27, 40, 0.98));
+    border-color: color-mix(in srgb, var(--color-info) 28%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--color-info) 8%, transparent), var(--bg-secondary));
 }
 
 .modal-content {
@@ -3675,7 +3678,7 @@ code {
 
 .sql-suggestion-item:hover,
 .sql-suggestion-item.is-selected {
-    background: color-mix(in srgb, var(--accent-primary) 14.000000000000002%, transparent);
+    background: color-mix(in srgb, var(--accent-primary) 14%, transparent);
     border-color: color-mix(in srgb, var(--accent-primary) 16%, transparent);
 }
 
