@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **ER diagram tables no longer overlap.** Rows were laid out 220 px apart whatever the tables held, so a table with ten or more columns ran into the table below it, and with table dragging off there was no way to move them apart. Each row now starts below the tallest table of the row above. The auto layout is no longer remembered per version for the session either, so a table that gains columns is laid out again.
+
 ## [1.6.9] - 2026-12-13
 
 ### Fixed
