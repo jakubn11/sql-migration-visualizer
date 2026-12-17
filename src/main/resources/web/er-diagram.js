@@ -28,6 +28,10 @@
         tablePositionsByVersion: {},
         currentVersion: null,
         resizeHandler: null,
+        // The part of the canvas the floating panels cover; Fit and focus centre on the rest.
+        insets: { left: 0, right: 0, top: 0, bottom: 0 },
+        // Tables the shown version added or changed, outlined in the diagram.
+        changeMarks: {},
 
         // Design tokens (read dynamically from CSS)
         colors: {},
@@ -49,6 +53,8 @@
                 pk: g('--color-warning') || '#E8A838',
                 fk: g('--accent-secondary') || '#6C5CE7',
                 fkLine: g('--accent-secondary') || '#6C5CE7',
+                added: g('--color-success') || '#5FB865',
+                modified: g('--color-warning') || '#E8A838',
                 fkLineHover: document.documentElement.getAttribute('data-theme') === 'light'
                     ? '#7C3AED' : '#C4B5FD',
                 shadow: 'rgba(0,0,0,0.3)',
@@ -71,6 +77,12 @@
             const versionNum = String(schema.version);
             this.currentVersion = versionNum;
             this.focusedTable = state.ui && state.ui.erFocusTable ? state.ui.erFocusTable : null;
+            this.changeMarks = {};
+            const changes = schema.changesSummary;
+            if (changes && schema.migrationFile) {
+                (changes.tablesModified || []).forEach(name => { this.changeMarks[name] = 'modified'; });
+                (changes.tablesAdded || []).forEach(name => { this.changeMarks[name] = 'added'; });
+            }
 
             // Setup canvas
             this.colors = this.getThemeColors();
@@ -110,6 +122,33 @@
 
             this.canvasWidth = cssWidth;
             this.canvasHeight = cssHeight;
+        },
+
+        setInsets: function(insets) {
+            const next = {
+                left: Math.max(0, Math.round(insets.left || 0)),
+                right: Math.max(0, Math.round(insets.right || 0)),
+                top: Math.max(0, Math.round(insets.top || 0)),
+                bottom: Math.max(0, Math.round(insets.bottom || 0))
+            };
+            const changed = ['left', 'right', 'top', 'bottom'].some(k => next[k] !== this.insets[k]);
+            this.insets = next;
+            if (changed && this.ctx && this.tables.length > 0) {
+                this.resizeCanvas();
+                this.fitToView();
+            }
+        },
+
+        // The open part of the stage, in canvas pixels. Panels that would leave it too
+        // small to show anything are ignored.
+        viewport: function() {
+            let left = this.insets.left;
+            let right = this.insets.right;
+            if (this.canvasWidth - left - right < 240) { left = 0; right = 0; }
+            let top = this.insets.top;
+            let bottom = this.insets.bottom;
+            if (this.canvasHeight - top - bottom < 160) { top = 0; bottom = 0; }
+            return { x: left, y: top, width: this.canvasWidth - left - right, height: this.canvasHeight - top - bottom };
         },
 
         clampZoom: function(zoom) {
@@ -312,12 +351,13 @@
             const contentWidth = maxX - minX + 80;
             const contentHeight = maxY - minY + 80;
 
-            const scaleX = this.canvasWidth / contentWidth;
-            const scaleY = this.canvasHeight / contentHeight;
-            this.zoom = this.clampZoom(Math.min(scaleX, scaleY, 1.5));
+            const view = this.viewport();
+            const scaleX = view.width / contentWidth;
+            const scaleY = view.height / contentHeight;
+            this.zoom = this.clampZoom(Math.min(scaleX, scaleY, 1.2));
 
-            this.pan.x = (this.canvasWidth - contentWidth * this.zoom) / 2 - minX * this.zoom + 40 * this.zoom;
-            this.pan.y = (this.canvasHeight - contentHeight * this.zoom) / 2 - minY * this.zoom + 40 * this.zoom;
+            this.pan.x = view.x + (view.width - contentWidth * this.zoom) / 2 - minX * this.zoom + 40 * this.zoom;
+            this.pan.y = view.y + (view.height - contentHeight * this.zoom) / 2 - minY * this.zoom + 40 * this.zoom;
 
             this.updateZoomDisplay();
             this.draw();
@@ -330,9 +370,10 @@
                 return;
             }
 
+            const view = this.viewport();
             this.zoom = this.clampZoom(Math.max(this.zoom, 1));
-            this.pan.x = this.canvasWidth / 2 - (target.x + target.width / 2) * this.zoom;
-            this.pan.y = this.canvasHeight / 2 - (target.y + target.height / 2) * this.zoom;
+            this.pan.x = view.x + view.width / 2 - (target.x + target.width / 2) * this.zoom;
+            this.pan.y = view.y + view.height / 2 - (target.y + target.height / 2) * this.zoom;
             this.updateZoomDisplay();
             this.draw();
         },
@@ -427,7 +468,7 @@
             const y = table.y;
             const w = table.width;
             const h = table.height;
-            const r = 6;
+            const r = 10;
 
             // Shadow
             if (isHovered) {
@@ -495,9 +536,22 @@
             ctx.lineTo(x, y + r);
             ctx.arcTo(x, y, x + r, y, r);
             ctx.closePath();
-            ctx.strokeStyle = isHovered ? c.cardBorderHover : (isRelated && activeTable ? c.fkLineHover : c.cardBorder);
-            ctx.lineWidth = isHovered ? 2 : 1;
+            const mark = this.changeMarks[table.name];
+            const markColor = mark === 'added' ? c.added : mark === 'modified' ? c.modified : null;
+            ctx.strokeStyle = isHovered ? c.cardBorderHover
+                : (isRelated && activeTable ? c.fkLineHover : (markColor || c.cardBorder));
+            ctx.lineWidth = isHovered || markColor ? 2 : 1;
             ctx.stroke();
+
+            if (markColor) {
+                const tag = mark === 'added' ? 'new' : 'changed';
+                ctx.font = '600 10px Inter, sans-serif';
+                ctx.fillStyle = markColor;
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(tag, x + w - 10, y + table.headerHeight / 2);
+                ctx.textAlign = 'left';
+            }
 
             // Table name
             ctx.font = 'bold 12px Inter, sans-serif';

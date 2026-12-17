@@ -107,7 +107,7 @@ Moved here word for word from AGENTS.md (2026-11-28).
 
 | Variable | Usage |
 |----------|-------|
-| `--accent-primary` | Blue accent (`#6aa6ff`) — borders, focus rings, active states |
+| `--accent-primary` | Indigo accent (`#7c95ff` dark, `#3b5bdb` light) — borders, focus rings, active states |
 | `--bg-primary` / `--bg-secondary` / `--bg-tertiary` | Surface hierarchy |
 | `--text-primary` / `--text-secondary` / `--text-muted` | Text hierarchy |
 | `--border-default` | Neutral borders |
