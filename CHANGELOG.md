@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-17
+
 ### Added
 - **Each version shows its migration risk.** The risk analyser has always scored every migration, but only a pending migration showed the result. A timeline dot now carries a red (high) or amber (moderate) mark, its tooltip gives the headline, and the selected version's detail opens with a banner: the risk, its headline and up to three reasons, such as a required column added without a default.
 
