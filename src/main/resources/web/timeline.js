@@ -7,6 +7,8 @@
 (function() {
     'use strict';
 
+    const MAX_CONNECTOR_STAGGER_STEPS = 12;
+
     const TimelineModule = {
         render: function(state) {
             const versions = state.schemaVersions;
@@ -53,6 +55,11 @@
                 state.selectedVersion = displayVersions.length - 1;
             }
 
+            // Clicking a node re-renders the track; only connectors that weren't on screen
+            // before animate in, so selecting a version doesn't replay the whole sweep.
+            const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+            const drawnConnectors = this.drawnConnectorCount || 0;
+
             track.innerHTML = '';
             displayVersions.forEach((version, index) => {
                 const node = document.createElement('div');
@@ -94,17 +101,23 @@
                     connector.className = 'timeline-connector';
                     track.appendChild(connector);
 
-                    setTimeout(() => {
+                    if (reduceMotion || index < drawnConnectors) {
                         connector.classList.add('animated');
-                    }, 100 + index * 100);
+                    } else {
+                        const step = Math.min(index - drawnConnectors, MAX_CONNECTOR_STAGGER_STEPS);
+                        setTimeout(() => {
+                            connector.classList.add('animated');
+                        }, 100 + step * 80);
+                    }
                 }
             });
+            this.drawnConnectorCount = Math.max(drawnConnectors, displayVersions.length - 1);
 
             this.renderDetail(displayVersions[state.selectedVersion], state);
 
             const selectedNode = track.querySelector('.timeline-node.selected');
             if (selectedNode) {
-                selectedNode.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                selectedNode.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
             }
         },
 
