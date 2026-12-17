@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-17
+
 ### Fixed
 - **New migrations in a Flyway project get a name Flyway runs.** With the file name pattern left at its default, **New Migration** wrote `8.sql` next to `V7__add_index.sql`, and Flyway skips files that aren't `V<version>__<name>`. At the default the name now follows the latest migration: `V8__add_orders.sql` in a Flyway project, `8_add_orders.sql` where files are `<version>_<name>`. A pattern set in Settings still wins. The suggested name for a pending migration follows the same rule.
 - **A new table is no longer flagged as moderate risk.** Every `CREATE TABLE` with a `NOT NULL` column was marked "New table requires complete inserts", so the timeline was amber nearly everywhere and the real high-risk versions stood out less. A new table has no rows to break, so it now reads as low risk.
