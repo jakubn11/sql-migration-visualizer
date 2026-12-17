@@ -110,6 +110,12 @@ class SqlParser {
             """^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?(.+)$""",
             setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)
         )
+        // Schema statements the model has no place for (indexes, views, types, triggers,
+        // MySQL's RENAME TABLE, …). DML, PRAGMA and transaction control aren't schema changes.
+        private val SCHEMA_STATEMENT_PATTERN = Regex("""^(?:CREATE|ALTER|DROP|RENAME)\b""", RegexOption.IGNORE_CASE)
+        private val MODELED_STATEMENT_PATTERN = Regex("""^(?:CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE)\b""", RegexOption.IGNORE_CASE)
+        private const val UNMODELED_STATEMENT_MAX_LENGTH = 80
+
         private val LEADING_TABLE_NAME_PATTERN = Regex("""^\s*$OPTIONAL_ONLY$QUALIFIED_IDENTIFIER""", RegexOption.IGNORE_CASE)
         // Words `DROP` can be followed by in MySQL that name something other than a column.
         private val DROPPED_NON_COLUMNS = setOf("INDEX", "KEY", "CHECK", "PARTITION")
@@ -260,7 +266,8 @@ class SqlParser {
                         removedColumnDefs = removedColumnDefs,
                         totalStatements = migration.statements.size,
                         risk = risk,
-                        renames = renames
+                        renames = renames,
+                        unmodeledStatements = migration.statements.mapNotNull(::unmodeledStatementSummary)
                     ),
                     risk = risk
                 )
@@ -613,6 +620,14 @@ class SqlParser {
     }
 
     private fun oneLine(text: String): String = text.replace(WHITESPACE_PATTERN, " ").trim()
+
+    /** The statement on one line, cut to a readable length, when it changes schema the model doesn't hold. */
+    private fun unmodeledStatementSummary(statement: String): String? {
+        val line = oneLine(statement)
+        if (!SCHEMA_STATEMENT_PATTERN.containsMatchIn(line) || MODELED_STATEMENT_PATTERN.containsMatchIn(line)) return null
+        return if (line.length <= UNMODELED_STATEMENT_MAX_LENGTH) line
+        else line.take(UNMODELED_STATEMENT_MAX_LENGTH - 1).trimEnd() + "…"
+    }
 
     private fun removeUnmodeledConstraint(
         schema: MutableMap<String, TableSchema>,
