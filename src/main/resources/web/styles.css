@@ -2106,13 +2106,6 @@ code {
     grid-template-columns: 1fr;
 }
 
-#app.very-compact .col-type {
-    margin-left: 0;
-    padding-left: 0;
-    flex-basis: 100%;
-    white-space: normal;
-}
-
 #app.very-compact .issue-card {
     gap: var(--space-sm);
 }
@@ -3682,51 +3675,39 @@ code {
     --inspector-width: 320px;
 }
 
-/* Narrow, as when docked at the side: History stacks above the view instead of beside it. */
-#app.very-compact {
+/* Narrow, as when docked at the side: one panel at a time. The version bar names the
+   selected migration and opens History over the view; the view takes the rest. */
+#app.single-pane {
     --stage-left: var(--panel-gap);
-    --stack-history: clamp(150px, 38%, 340px);
-    --stack-top: calc(2 * var(--panel-gap) + var(--stack-history));
+    --bar-height: calc(var(--control-height) + 8px);
+    --stack-top: calc(2 * var(--panel-gap) + var(--bar-height));
 }
 
-#app.very-compact.history-collapsed {
-    --stack-top: calc(2 * var(--panel-gap) + var(--control-height));
+#app.single-pane #history,
+#app.single-pane .history-reopen {
+    display: none;
 }
 
-#app.very-compact #history {
+#app.single-pane.history-open #history {
+    display: flex;
     right: var(--panel-gap);
-    bottom: auto;
+    bottom: var(--stage-bottom);
     width: auto;
-    height: var(--stack-history);
-    overflow-y: auto;
+    z-index: 6;
 }
 
-/* Stacked, History scrolls as a whole, so the pending card can't push its list off the panel. */
-#app.very-compact #timeline-container {
-    flex: none;
-    overflow: visible;
-}
-
-#app.very-compact #history .search-results {
-    position: fixed;
-    top: calc(var(--panel-gap) + 2 * var(--panel-padding) + 66px);
-    left: calc(2 * var(--panel-gap));
-    right: calc(2 * var(--panel-gap));
-    width: auto;
-}
-
-#app.very-compact.very-short {
-    --stack-history: 50%;
-}
-
-#app.very-compact .inspector,
-#app.very-compact .diff-sheet,
-#app.very-compact #timeline-empty {
+#app.single-pane .inspector,
+#app.single-pane .diff-sheet,
+#app.single-pane #timeline-empty {
     top: var(--stack-top);
     left: var(--panel-gap);
     right: var(--panel-gap);
     width: auto;
     max-width: none;
+}
+
+#app.single-pane.is-empty #timeline-empty {
+    top: var(--panel-gap);
 }
 
 #app.very-compact .history-head,
@@ -3798,7 +3779,10 @@ code {
 }
 
 #app.ultra-compact #dock .dock-new {
+    position: sticky;
+    right: 0;
     margin-left: auto;
+    box-shadow: 0 0 0 4px var(--bg-secondary);
 }
 
 #app.very-short {
@@ -3847,18 +3831,11 @@ code {
     display: none;
 }
 
-#app.ultra-short .pending-card-top .risk-badge,
-#app.very-compact.very-short .pending-card-top .risk-badge {
+#app.ultra-short .pending-card-top .risk-badge {
     display: none !important;
 }
 
-#app.very-compact.very-short #migration-suggestion-text,
-#app.very-compact.very-short .migration-suggestion-meta {
-    display: none;
-}
-
-#app.ultra-short .pending-card,
-#app.very-compact.very-short .pending-card {
+#app.ultra-short .pending-card {
     flex-direction: row;
     flex-wrap: wrap;
     align-items: center;
@@ -3866,14 +3843,12 @@ code {
     padding: 6px 8px;
 }
 
-#app.ultra-short #migration-suggestion-title,
-#app.very-compact.very-short #migration-suggestion-title {
+#app.ultra-short #migration-suggestion-title {
     flex: 1 1 0;
     min-width: 0;
 }
 
-#app.ultra-short .pending-card-actions,
-#app.very-compact.very-short .pending-card-actions {
+#app.ultra-short .pending-card-actions {
     margin-top: 0;
 }
 
@@ -3881,12 +3856,137 @@ code {
     min-height: 30px;
 }
 
-#app.ultra-short.very-compact {
-    --stack-history: 46%;
-}
-
 #dock .tab,
 #dock #tab-bar,
 #dock .export-menu-wrap {
     flex: none;
+}
+
+/* ----- Version bar (single-pane windows) ----- */
+.version-bar {
+    display: none;
+}
+
+#app.single-pane .version-bar {
+    position: absolute;
+    top: var(--panel-gap);
+    left: var(--panel-gap);
+    right: var(--panel-gap);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    height: var(--bar-height);
+    padding: 0 4px;
+}
+
+#app.single-pane.is-empty .version-bar,
+#app.single-pane.history-open .version-bar {
+    display: none;
+}
+
+.version-bar-open {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: var(--control-height);
+    padding: 0 8px;
+    border: none;
+    border-radius: var(--control-radius);
+    background: transparent;
+    color: var(--text-secondary);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.version-bar-open:hover {
+    background: var(--accent-bg);
+    color: var(--text-primary);
+}
+
+.version-bar-open:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
+}
+
+.version-bar-label {
+    display: flex;
+    flex: 1 1 auto;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+}
+
+.version-bar-version {
+    flex: none;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+}
+
+.version-bar-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+}
+
+.version-bar-pending {
+    flex: none;
+    border: none;
+    font-family: inherit;
+    cursor: pointer;
+}
+
+.version-bar-pending[hidden] {
+    display: none;
+}
+
+.version-bar .icon-btn:disabled {
+    opacity: 0.4;
+    pointer-events: none;
+}
+
+/* ----- Inspector takes the stage when the diagram beside it would be too narrow ----- */
+#app.inspector-fill .inspector {
+    left: var(--stage-left);
+    width: auto;
+    max-width: none;
+}
+
+/* ----- Short windows: History's search, filter and collapse button share two rows ----- */
+#app.ultra-short:not(.single-pane) .float-panel-title {
+    display: none;
+}
+
+#app.ultra-short:not(.single-pane) .history-title-row {
+    flex: 0 0 auto;
+    order: 2;
+}
+
+#app.ultra-short:not(.single-pane) #history .search-container {
+    order: 1;
+    flex: 1 1 0;
+}
+
+#app.ultra-short:not(.single-pane) .history-filter {
+    order: 3;
+    flex: 1 0 100%;
+}
+
+#app.ultra-short:not(.single-pane) .history-filter .segmented-control-btn {
+    flex: 1 1 0;
+}
+
+.col-pk,
+.col-nullable,
+.col-fk {
+    flex: none;
+    white-space: nowrap;
 }

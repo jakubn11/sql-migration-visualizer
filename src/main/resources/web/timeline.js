@@ -107,6 +107,9 @@
     }
 
     const TimelineModule = {
+        displayName: displayName,
+        versionLabel: versionLabel,
+
         render: function(state) {
             const versions = state.schemaVersions;
             const track = document.getElementById('timeline-track');

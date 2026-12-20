@@ -286,8 +286,12 @@
             appRoot.classList.toggle('short-height', height <= 780);
             appRoot.classList.toggle('very-short', height <= 620);
             appRoot.classList.toggle('ultra-short', height <= 340);
+            const single = width <= 620;
+            if (!single && appRoot.classList.contains('single-pane')) setHistoryDrawerOpen(false);
+            appRoot.classList.toggle('single-pane', single);
 
             closeAllVersionDropdowns();
+            updateInspectorFill();
             updateStageInsets();
         }
 
@@ -455,19 +459,24 @@
     }
 
     // The diagram under the panels shows the selected migration, or the diff's newer end.
+    function displayedVersions() {
+        const versions = state.schemaVersions || [];
+        const showBaseline = !state.settings || state.settings.showBaselineInTimeline !== false;
+        return showBaseline ? versions : versions.filter(function(v) { return v.migrationFile != null; });
+    }
+
     function stageVersion() {
         if (state.activeTab === 'diff') {
             const toSelect = document.getElementById('diff-to');
             if (toSelect && toSelect.value) return toSelect.value;
         }
-        const versions = state.schemaVersions || [];
-        const showBaseline = !state.settings || state.settings.showBaselineInTimeline !== false;
-        const displayVersions = showBaseline ? versions : versions.filter(function(v) { return v.migrationFile != null; });
+        const displayVersions = displayedVersions();
         const selected = displayVersions[state.selectedVersion] || displayVersions[displayVersions.length - 1];
         return selected ? selected.version : null;
     }
 
     function renderStage() {
+        updateVersionBar();
         const version = stageVersion();
         if (version != null) setErVersion(version);
         updateStageInsets();
@@ -490,7 +499,9 @@
             const r = el.getBoundingClientRect();
             return r.width > 0 && r.height > 0 ? r : null;
         };
-        const history = visible(document.getElementById('history'));
+        const history = appRoot.classList.contains('single-pane') ? null : visible(document.getElementById('history'));
+        const bar = visible(document.getElementById('version-bar'));
+        if (bar) insets.top = bar.bottom - box.top;
         if (history && history.height > box.height * 0.5) insets.left = history.right - box.left;
         else if (history && history.width > box.width * 0.5) insets.top = history.bottom - box.top;
         const side = visible(document.querySelector('.panel.inspector.active'));
@@ -498,6 +509,98 @@
         const dock = visible(document.getElementById('dock'));
         if (dock) insets.bottom = box.bottom - dock.top;
         window.ERDiagramModule.setInsets(insets);
+    }
+
+    // When the diagram between History and the inspector would be too narrow to read, the
+    // inspector takes that space instead; the Diagram view still shows the whole stage.
+    function updateInspectorFill() {
+        const appRoot = document.getElementById('app');
+        if (!appRoot) return;
+        appRoot.classList.remove('inspector-fill');
+        if (appRoot.classList.contains('single-pane')) return;
+        const box = appRoot.getBoundingClientRect();
+        const styles = getComputedStyle(appRoot);
+        const gap = parseFloat(styles.getPropertyValue('--panel-gap')) || 10;
+        const inspectorWidth = parseFloat(styles.getPropertyValue('--inspector-width')) || 380;
+        const historyWidth = state.ui.historyCollapsed ? 0 : (parseFloat(styles.getPropertyValue('--history-width')) || 248) + gap;
+        const open = box.width - historyWidth - inspectorWidth - 3 * gap;
+        appRoot.classList.toggle('inspector-fill', open < 320);
+    }
+
+    // Narrow windows show one panel at a time: History opens over the view from the version bar.
+    function setHistoryDrawerOpen(open) {
+        const appRoot = document.getElementById('app');
+        if (!appRoot) return;
+        const wasOpen = appRoot.classList.contains('history-open');
+        appRoot.classList.toggle('history-open', !!open);
+        const opener = document.getElementById('btn-history-open');
+        if (opener) opener.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) {
+            const track = document.getElementById('timeline-track');
+            const selected = track && (track.querySelector('.history-row.selected') || track.querySelector('.history-row'));
+            if (selected && selected.scrollIntoView) selected.scrollIntoView({ block: 'nearest' });
+            if (track) track.focus();
+        } else if (wasOpen && opener && appRoot.classList.contains('single-pane')) {
+            opener.focus();
+        }
+    }
+
+    function isHistoryDrawer() {
+        const appRoot = document.getElementById('app');
+        return !!appRoot && appRoot.classList.contains('single-pane') && appRoot.classList.contains('history-open');
+    }
+
+    function updateVersionBar() {
+        const versionEl = document.getElementById('version-bar-version');
+        const nameEl = document.getElementById('version-bar-name');
+        if (!versionEl || !nameEl || !window.TimelineModule) return;
+        const displayVersions = displayedVersions();
+        if (state.activeTab === 'diff') {
+            const from = document.getElementById('diff-from');
+            const to = document.getElementById('diff-to');
+            versionEl.textContent = from && to && from.value && to.value ? 'V' + from.value + ' \u2192 V' + to.value : '';
+            nameEl.textContent = 'Changes';
+        } else {
+            const selected = displayVersions[state.selectedVersion] || displayVersions[displayVersions.length - 1];
+            versionEl.textContent = selected ? window.TimelineModule.versionLabel(selected) : '';
+            nameEl.textContent = selected ? window.TimelineModule.displayName(selected) : '';
+        }
+        const opener = document.getElementById('btn-history-open');
+        if (opener) opener.title = 'Show history (' + (versionEl.textContent ? versionEl.textContent + ' ' : '') + nameEl.textContent + ')';
+        const rows = currentHistoryRows();
+        const at = rows.indexOf(currentHistoryRow(rows, displayVersions));
+        const newer = document.getElementById('btn-version-newer');
+        const older = document.getElementById('btn-version-older');
+        if (newer) newer.disabled = at <= 0;
+        if (older) older.disabled = at < 0 || at >= rows.length - 1;
+    }
+
+    function currentHistoryRows() {
+        return Array.prototype.slice.call(document.querySelectorAll('#timeline-track .history-row'));
+    }
+
+    // In Diff the bar steps from the range's newer end; elsewhere from the selected migration.
+    function currentHistoryRow(rows, displayVersions) {
+        if (state.activeTab === 'diff') {
+            const to = document.getElementById('diff-to');
+            const match = to && rows.find(function(row) {
+                const version = displayVersions[Number(row.dataset.index)];
+                return version && String(version.version) === to.value;
+            });
+            if (match) return match;
+        }
+        return document.querySelector('#timeline-track .history-row.current') || document.querySelector('#timeline-track .history-row.selected');
+    }
+
+    // Steps through History as it is listed (newest first, filter applied).
+    function stepVersion(delta) {
+        const rows = currentHistoryRows();
+        if (rows.length === 0 || !window.TimelineModule) return;
+        const displayVersions = displayedVersions();
+        const at = rows.indexOf(currentHistoryRow(rows, displayVersions));
+        const next = Math.max(0, Math.min(rows.length - 1, (at < 0 ? 0 : at) + delta));
+        if (next === at) return;
+        window.TimelineModule.select(state, Number(rows[next].dataset.index), false);
     }
 
     function selectionChanged() {
@@ -530,6 +633,7 @@
         state.ui.historyCollapsed = !!collapsed;
         const appRoot = document.getElementById('app');
         appRoot.classList.toggle('history-collapsed', state.ui.historyCollapsed);
+        updateInspectorFill();
         const toggle = document.getElementById('btn-history-toggle');
         const reopen = document.getElementById('btn-history-reopen');
         if (toggle) toggle.setAttribute('aria-expanded', state.ui.historyCollapsed ? 'false' : 'true');
@@ -576,8 +680,41 @@
         });
         const toggle = document.getElementById('btn-history-toggle');
         const reopen = document.getElementById('btn-history-reopen');
-        if (toggle) toggle.addEventListener('click', function() { setHistoryCollapsed(true); });
+        if (toggle) toggle.addEventListener('click', function() {
+            if (isHistoryDrawer()) setHistoryDrawerOpen(false); else setHistoryCollapsed(true);
+        });
         if (reopen) reopen.addEventListener('click', function() { setHistoryCollapsed(false); });
+
+        const opener = document.getElementById('btn-history-open');
+        if (opener) opener.addEventListener('click', function() {
+            setHistoryDrawerOpen(!document.getElementById('app').classList.contains('history-open'));
+        });
+        const newer = document.getElementById('btn-version-newer');
+        const older = document.getElementById('btn-version-older');
+        if (newer) newer.addEventListener('click', function() { stepVersion(-1); });
+        if (older) older.addEventListener('click', function() { stepVersion(1); });
+        const barPending = document.getElementById('btn-bar-pending');
+        if (barPending) barPending.addEventListener('click', function() { window.AppActions.openMigrationComposer(); });
+
+        // Picking a migration in the History drawer closes it, so the view it changed is in sight.
+        const track = document.getElementById('timeline-track');
+        if (track) {
+            track.addEventListener('click', function(event) {
+                if (isHistoryDrawer() && event.target.closest('.history-row')) setHistoryDrawerOpen(false);
+            });
+            track.addEventListener('keydown', function(event) {
+                if (isHistoryDrawer() && event.key === 'Enter') {
+                    event.preventDefault();
+                    setHistoryDrawerOpen(false);
+                }
+            });
+        }
+        document.addEventListener('keydown', function(event) {
+            if (event.key !== 'Escape' || event.defaultPrevented || !isHistoryDrawer()) return;
+            if (document.querySelector('.modal-overlay[style*="flex"]')) return;
+            event.preventDefault();
+            setHistoryDrawerOpen(false);
+        });
 
         const exportButton = document.getElementById('btn-export-menu');
         const menu = document.getElementById('export-menu');
@@ -667,6 +804,8 @@
         if (banner) {
             banner.style.display = hasPending ? 'flex' : 'none';
         }
+        const barPending = document.getElementById('btn-bar-pending');
+        if (barPending) barPending.hidden = !hasPending;
         if (title) {
             title.textContent = hasPending ? 'Schema changes not in a migration' : 'Schema changes detected';
             title.title = title.textContent;

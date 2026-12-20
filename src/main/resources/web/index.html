@@ -76,6 +76,21 @@
             History
         </button>
 
+        <div id="version-bar" class="float-panel version-bar" aria-label="Selected migration">
+            <button type="button" class="version-bar-open" id="btn-history-open" aria-controls="history" aria-expanded="false" title="Show history">
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z" fill="currentColor"/></svg>
+                <span class="version-bar-label"><span id="version-bar-version" class="version-bar-version"></span><span id="version-bar-name" class="version-bar-name"></span></span>
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" fill="currentColor"/></svg>
+            </button>
+            <button type="button" class="pending-tag version-bar-pending" id="btn-bar-pending" title="Review schema changes not in a migration" hidden>Pending</button>
+            <button type="button" class="icon-btn" id="btn-version-newer" title="Newer migration" aria-label="Newer migration">
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7.41 15.41 12 10.83l4.59 4.58L18 14l-6-6-6 6z" fill="currentColor"/></svg>
+            </button>
+            <button type="button" class="icon-btn" id="btn-version-older" title="Older migration" aria-label="Older migration">
+                <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z" fill="currentColor"/></svg>
+            </button>
+        </div>
+
         <div id="timeline-empty" class="empty-state" style="display:none">
             <div class="empty-state-card float-panel">
                 <div class="empty-state-icon" aria-hidden="true">
