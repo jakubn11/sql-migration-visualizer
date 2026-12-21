@@ -31,7 +31,6 @@
             <div class="history-head">
                 <div class="history-title-row">
                     <h2 class="float-panel-title">History</h2>
-                    <span class="stats" id="stats-bar" hidden></span>
                     <button type="button" class="icon-btn history-collapse" id="btn-history-toggle" title="Hide history" aria-expanded="true">
                         <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M15.41 7.41 14 6l-6 6 6 6 1.41-1.41L10.83 12z" fill="currentColor"/></svg>
                     </button>
@@ -50,17 +49,15 @@
             </div>
 
             <section id="migration-suggestion-banner" class="pending-card" style="display:none" aria-label="Pending migration">
-                <div class="pending-card-top">
-                    <span class="pending-tag">Pending</span>
-                    <span id="migration-suggestion-risk" class="risk-badge risk-badge-low" style="display:none">Low risk</span>
+                <div class="pending-card-copy">
+                    <strong id="migration-suggestion-title">Schema changes detected</strong>
+                    <span id="migration-suggestion-text">Refresh to review the suggested migration.</span>
                 </div>
-                <strong id="migration-suggestion-title">Schema changes detected</strong>
-                <span id="migration-suggestion-text">Refresh to review the suggested migration.</span>
-                <div id="migration-suggestion-meta" class="migration-suggestion-meta" hidden></div>
                 <div class="pending-card-actions">
-                    <button class="btn btn-primary btn-sm" id="btn-create-pending-migration" onclick="window.AppActions && window.AppActions.quickCreatePendingMigration()">Create</button>
-                    <button class="btn btn-ghost btn-sm" id="btn-review-pending-migration" onclick="window.AppActions && window.AppActions.openMigrationComposer()">Review</button>
-                    <button class="btn btn-ghost btn-sm" id="btn-cancel-pending-migration" onclick="window.AppActions && window.AppActions.cancelPendingMigration()">Dismiss</button>
+                    <button class="btn btn-primary btn-sm" id="btn-review-pending-migration" onclick="window.AppActions && window.AppActions.openMigrationComposer()">Review</button>
+                    <button class="icon-btn" id="btn-cancel-pending-migration" title="Dismiss" aria-label="Dismiss pending changes" onclick="window.AppActions && window.AppActions.cancelPendingMigration()">
+                        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg>
+                    </button>
                 </div>
             </section>
 
@@ -114,18 +111,16 @@
                             <p id="schema-detail-subtitle">Select a migration to inspect its tables and schema details.</p>
                             <h2 id="schema-detail-title">Version 0</h2>
                         </div>
+                        <div id="schema-detail-actions">
+                            <button class="icon-btn" id="btn-goto-source" title="Edit migration" aria-label="Edit migration">
+                                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z" fill="currentColor"/></svg>
+                            </button>
+                            <button class="icon-btn icon-btn-danger" id="btn-delete-migration" title="Delete migration" aria-label="Delete migration" style="display:none">
+                                <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z" fill="currentColor"/></svg>
+                            </button>
+                        </div>
                     </div>
                     <div id="schema-detail-risk" class="version-risk" role="note" hidden></div>
-                    <div class="schema-detail-toolbar">
-                        <div class="segmented-control" aria-label="Timeline table filter">
-                            <button class="segmented-control-btn active" id="btn-timeline-filter-all" type="button">All tables</button>
-                            <button class="segmented-control-btn" id="btn-timeline-filter-changed" type="button">Changed</button>
-                        </div>
-                        <div id="schema-detail-actions">
-                            <button class="btn btn-ghost btn-sm" id="btn-goto-source" title="Edit migration file">Edit</button>
-                            <button class="btn btn-ghost btn-sm" id="btn-delete-migration" title="Delete migration file" style="display:none">Delete</button>
-                        </div>
-                    </div>
                     <div id="schema-detail-body">
                         <div id="table-history-panel" style="display:none"></div>
                         <div id="unmodeled-statements" class="unmodeled-statements" hidden></div>
@@ -191,7 +186,7 @@
                     <span class="badge" id="validation-badge" hidden>0</span>
                 </button>
             </div>
-            <span class="dock-divider" aria-hidden="true"></span>
+            <span class="dock-divider dock-divider-zoom" aria-hidden="true"></span>
             <div id="er-zoom" class="er-zoom-controls" role="group" aria-label="Diagram zoom">
                 <button class="icon-btn" id="btn-er-zoom-out" title="Zoom out" aria-label="Zoom out">
                     <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19 13H5v-2h14v2z" fill="currentColor"/></svg>

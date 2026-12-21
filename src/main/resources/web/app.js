@@ -110,7 +110,6 @@
             migrationFileNamePattern: '{version}'
         },
         ui: {
-            timelineChangedOnly: false,
             historyFilter: 'all',
             historyCollapsed: false,
             historyAnchor: null,
@@ -309,27 +308,10 @@
     }
 
     function bindUiControls() {
-        const filterAllButton = document.getElementById('btn-timeline-filter-all');
-        const filterChangedButton = document.getElementById('btn-timeline-filter-changed');
         const validationIssues = document.getElementById('validation-issues');
-
-        if (filterAllButton) {
-            filterAllButton.addEventListener('click', function() {
-                setTimelineFilter(false);
-            });
-        }
-
-        if (filterChangedButton) {
-            filterChangedButton.addEventListener('click', function() {
-                setTimelineFilter(true);
-            });
-        }
-
         if (validationIssues) {
             validationIssues.addEventListener('click', handleValidationIssueClick);
         }
-
-        syncTimelineFilterButtons();
     }
 
     function initializeSectionVisibilityControls() {
@@ -404,9 +386,6 @@
                 if (typeof parsed.activeTab === 'string') {
                     state.activeTab = parsed.activeTab;
                 }
-                if (typeof parsed.timelineChangedOnly === 'boolean') {
-                    state.ui.timelineChangedOnly = parsed.timelineChangedOnly;
-                }
                 if (typeof parsed.historyFilter === 'string') {
                     state.ui.historyFilter = parsed.historyFilter;
                 }
@@ -429,7 +408,6 @@
             forceExpandedSections();
             window.localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
                 activeTab: state.activeTab,
-                timelineChangedOnly: !!state.ui.timelineChangedOnly,
                 historyFilter: state.ui.historyFilter,
                 historyCollapsed: !!state.ui.historyCollapsed,
                 collapsedSections: state.ui.collapsedSections
@@ -765,37 +743,18 @@
 
     // ===== Update All Views =====
     function updateAll() {
-        updateStats();
         updateVersionSelectors();
         updatePendingMigrationUi();
-        syncTimelineFilterButtons();
         renderActivePanel();
     }
 
     // ===== Stats Bar =====
-    function updateStats() {
-        const versions = state.schemaVersions;
-        const latestSchema = versions.length > 0 ? versions[versions.length - 1] : null;
-        const tableCount = latestSchema ? Object.keys(latestSchema.tables).length : 0;
-        const migrationCount = versions.filter(v => v.migrationFile != null).length;
-
-        const statsBar = document.getElementById('stats-bar');
-        if (!statsBar) return;
-        const plural = function(count, noun) { return count + ' ' + noun + (count === 1 ? '' : 's'); };
-        statsBar.textContent = plural(migrationCount, 'migration') + ' \u00b7 ' + plural(tableCount, 'table');
-        statsBar.title = plural(versions.length, 'version') + ', ' + plural(migrationCount, 'migration') + ', ' + plural(tableCount, 'table') + ' at the latest version';
-        statsBar.hidden = versions.length === 0;
-    }
-
     function updatePendingMigrationUi() {
         const pending = state.pendingMigration || {};
         const hasPending = pending.hasPendingChanges === true;
         const banner = document.getElementById('migration-suggestion-banner');
         const title = document.getElementById('migration-suggestion-title');
         const text = document.getElementById('migration-suggestion-text');
-        const meta = document.getElementById('migration-suggestion-meta');
-        const riskBadge = document.getElementById('migration-suggestion-risk');
-        const quickCreateButton = document.getElementById('btn-create-pending-migration');
         const emptyBadge = document.querySelector('#timeline-empty .empty-state-badge');
         const emptyTitle = document.querySelector('#timeline-empty h3');
         const emptyText = document.querySelector('#timeline-empty p');
@@ -807,48 +766,14 @@
         const barPending = document.getElementById('btn-bar-pending');
         if (barPending) barPending.hidden = !hasPending;
         if (title) {
-            title.textContent = hasPending ? 'Schema changes not in a migration' : 'Schema changes detected';
+            title.textContent = hasPending ? (pending.summary || 'Schema changes') : 'Schema changes detected';
             title.title = title.textContent;
         }
         if (text) {
-            if (hasPending) {
-                text.textContent = pending.summary || 'Review the suggested migration draft when you are ready to create a migration.';
-                text.title = text.textContent;
-            } else {
-                text.textContent = 'Refresh to review the suggested migration.';
-            }
-        }
-        if (meta) {
-            if (hasPending) {
-                const metaBits = [];
-                if (pending.suggestedFileName) {
-                    metaBits.push('Ready as ' + pending.suggestedFileName);
-                } else if (pending.suggestedVersion) {
-                    metaBits.push('Ready as version ' + pending.suggestedVersion);
-                }
-                if (pending.risk && pending.risk.headline) {
-                    metaBits.push(pending.risk.headline);
-                }
-                meta.textContent = metaBits.join(' \u00b7 ');
-                meta.hidden = metaBits.length === 0;
-            } else {
-                meta.hidden = true;
-                meta.textContent = '';
-            }
-        }
-        if (riskBadge) {
-            if (hasPending) {
-                riskBadge.className = 'risk-badge ' + getRiskBadgeClass(pending.risk);
-                riskBadge.textContent = formatRiskLabel(pending.risk);
-                riskBadge.style.display = 'inline-flex';
-            } else {
-                riskBadge.style.display = 'none';
-                riskBadge.textContent = '';
-            }
-        }
-
-        if (quickCreateButton) {
-            quickCreateButton.style.display = hasPending ? 'inline-flex' : 'none';
+            text.textContent = hasPending
+                ? (pending.suggestedFileName ? 'Not in a migration yet \u00b7 ' + pending.suggestedFileName : 'Not in a migration yet')
+                : 'Refresh to review the suggested migration.';
+            text.title = text.textContent;
         }
 
         if (emptyBadge) {
@@ -941,26 +866,6 @@
         return Array.prototype.some.call(select.options || [], function(option) {
             return String(option.value) === String(value);
         });
-    }
-
-    function syncTimelineFilterButtons() {
-        const filterAllButton = document.getElementById('btn-timeline-filter-all');
-        const filterChangedButton = document.getElementById('btn-timeline-filter-changed');
-        if (filterAllButton) {
-            filterAllButton.classList.toggle('active', !state.ui.timelineChangedOnly);
-        }
-        if (filterChangedButton) {
-            filterChangedButton.classList.toggle('active', !!state.ui.timelineChangedOnly);
-        }
-    }
-
-    function setTimelineFilter(changedOnly) {
-        state.ui.timelineChangedOnly = !!changedOnly;
-        syncTimelineFilterButtons();
-        persistUiPreferences();
-        if (window.TimelineModule) {
-            window.TimelineModule.render(state);
-        }
     }
 
     function focusSearchInput() {
@@ -1081,8 +986,6 @@
 
         if (targetView === 'timeline') {
             state.ui.erFocusTable = null;
-            state.ui.timelineChangedOnly = false;
-            syncTimelineFilterButtons();
             selectTimelineVersion(version);
             state.ui.timelineFocus = { tableName: tableName, columnName: columnName || null };
             switchTab('timeline');
@@ -1690,8 +1593,6 @@
         showTableHistory: function(tableName, preferredVersion, columnName) {
             if (!tableName) return;
             state.ui.erFocusTable = null;
-            state.ui.timelineChangedOnly = false;
-            syncTimelineFilterButtons();
             state.ui.timelineFocus = {
                 tableName: tableName,
                 columnName: columnName || null
@@ -1772,7 +1673,6 @@
         selectionChanged: selectionChanged,
         showRange: showRange,
         focusSearch: focusSearchInput,
-        setTimelineChangedOnly: setTimelineFilter,
         openSearchResult: openSearchResult
     };
 

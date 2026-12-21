@@ -298,16 +298,6 @@ code {
     color: var(--color-warning);
 }
 
-.stats {
-    color: var(--text-muted);
-    font-size: var(--text-md);
-    white-space: nowrap;
-}
-
-.stats[hidden] {
-    display: none;
-}
-
 .search-container {
     position: relative;
     display: flex;
@@ -345,10 +335,6 @@ code {
 .search-input:focus {
     border-color: var(--accent-primary);
     box-shadow: var(--control-focus-shadow);
-}
-
-#app.compact-width .stats {
-    display: none;
 }
 
 #app.very-compact .search-container {
@@ -2028,7 +2014,6 @@ code {
 }
 
 #app.compact-width .schema-detail-toolbar,
-#app.compact-width #schema-detail-actions,
 #app.compact-width .diff-summary-pills,
 #app.compact-width .validation-summary-pills,
 #app.compact-width .issue-actions,
@@ -3025,16 +3010,6 @@ code {
     min-width: 0;
 }
 
-.history-title-row .stats {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: var(--text-sm);
-    color: var(--text-muted);
-}
-
 .history-collapse {
     margin-left: auto;
 }
@@ -3220,12 +3195,6 @@ code {
     flex-shrink: 0;
 }
 
-.pending-card-top {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
 .pending-tag {
     display: inline-flex;
     align-items: center;
@@ -3240,10 +3209,6 @@ code {
     letter-spacing: 0.04em;
     text-transform: uppercase;
     line-height: 1;
-}
-
-.pending-card .risk-badge {
-    margin-left: auto;
 }
 
 #migration-suggestion-title {
@@ -3795,17 +3760,6 @@ code {
     display: none;
 }
 
-#app.very-short #migration-suggestion-title,
-#app.very-short #migration-suggestion-text {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-#app.very-short .pending-card {
-    gap: 2px;
-    padding: 8px 10px;
-}
 
 #app.very-short .history-row {
     min-height: 34px;
@@ -3825,31 +3779,13 @@ code {
     --dock-height: 34px;
 }
 
-#app.ultra-short .history-title-row .stats,
 #app.ultra-short .history-hint,
 #app.ultra-short #migration-suggestion-text {
     display: none;
 }
 
-#app.ultra-short .pending-card-top .risk-badge {
-    display: none !important;
-}
-
 #app.ultra-short .pending-card {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 8px;
-}
-
-#app.ultra-short #migration-suggestion-title {
-    flex: 1 1 0;
-    min-width: 0;
-}
-
-#app.ultra-short .pending-card-actions {
-    margin-top: 0;
+    padding: 6px 6px 6px 10px;
 }
 
 #app.ultra-short .history-row {
@@ -3989,4 +3925,153 @@ code {
 .col-fk {
     flex: none;
     white-space: nowrap;
+}
+
+/* ----- Quiet by default: secondary actions show on hover or focus ----- */
+#schema-detail-actions {
+    flex: none;
+    gap: 2px;
+}
+
+#panel-timeline .schema-detail-heading {
+    flex: 1 1 auto;
+}
+
+.icon-btn-danger:hover {
+    background: var(--color-error-bg);
+    color: var(--color-error);
+}
+
+.table-card .card-action {
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+}
+
+.table-card-header:hover .card-action,
+.table-card-header:focus-within .card-action,
+.column-row:hover .card-action,
+.column-row:focus-within .card-action {
+    opacity: 1;
+}
+
+.col-nullable {
+    background: none;
+    padding: 0;
+    color: var(--text-muted);
+    font-weight: var(--weight-normal);
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+.unchanged-tables {
+    margin-top: 4px;
+}
+
+.unchanged-tables > summary {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: var(--control-height);
+    padding: 0 8px;
+    border-radius: var(--control-radius);
+    color: var(--text-secondary);
+    font-size: var(--text-md);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    list-style: none;
+}
+
+.unchanged-tables > summary::-webkit-details-marker {
+    display: none;
+}
+
+.unchanged-tables > summary::before {
+    content: '';
+    width: 6px;
+    height: 6px;
+    border-right: 1.5px solid currentColor;
+    border-bottom: 1.5px solid currentColor;
+    transform: rotate(-45deg);
+    transition: transform var(--transition-fast);
+}
+
+.unchanged-tables[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+.unchanged-tables > summary:hover {
+    background: var(--accent-bg);
+    color: var(--text-primary);
+}
+
+.unchanged-tables > summary:focus-visible {
+    outline: 2px solid var(--border-focus);
+    outline-offset: 1px;
+}
+
+.unchanged-tables-body {
+    display: grid;
+    gap: var(--space-sm);
+    margin-top: var(--space-sm);
+}
+
+/* The pending card is one soft row: what changed, Review, dismiss. */
+.pending-card {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 8px 10px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent-primary) 28%, transparent);
+    border-radius: 12px;
+}
+
+.pending-card-copy {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.pending-card-copy > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.pending-card .pending-card-actions {
+    flex: none;
+    align-items: center;
+    gap: 2px;
+    margin-top: 0;
+}
+
+/* Zoom belongs to the diagram: the dock shows it only in the Diagram view. */
+#app:not([data-mode="er-diagram"]) #dock .er-zoom-controls,
+#app:not([data-mode="er-diagram"]) #dock .dock-divider-zoom {
+    display: none;
+}
+
+.history-filter.segmented-control {
+    gap: 2px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+}
+
+.history-filter .segmented-control-btn {
+    height: var(--control-height-sm);
+    padding: 0 8px;
+    border-radius: var(--control-radius);
+}
+
+.history-filter .segmented-control-btn:hover {
+    background: var(--accent-bg);
+    color: var(--text-primary);
+}
+
+.history-filter .segmented-control-btn.active {
+    background: var(--accent-bg);
+    box-shadow: none;
 }

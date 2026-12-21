@@ -373,18 +373,16 @@
 
             if (focusedTableName) {
                 tableNames = tableNames.filter(function(name) { return name === focusedTableName; });
-            } else if (window.AppHelpers && window.AppHelpers.getState().ui.timelineChangedOnly) {
-                tableNames = tableNames.filter(function(name) { return changedTableNames.has(name); });
             }
+            // The tables this migration touched come first; the rest of the schema folds away under them.
+            const foldUnchanged = !focusedTableName && changedTableNames.size > 0;
 
             if (subtitle) {
                 const subtitleBits = [versionLabel(version)];
                 if (changes && changes.totalStatements > 0) {
                     subtitleBits.push(changes.totalStatements + ' statement' + (changes.totalStatements !== 1 ? 's' : ''));
                 }
-                if (!focusedTableName && window.AppHelpers && window.AppHelpers.getState().ui.timelineChangedOnly) {
-                    subtitleBits.push('changed tables only');
-                } else if (!version.migrationFile) {
+                if (!version.migrationFile) {
                     subtitleBits.push('baseline snapshot');
                 }
                 subtitle.textContent = subtitleBits.join(' \u00b7 ');
@@ -428,19 +426,14 @@
                     body.innerHTML = '';
                     return;
                 }
-                const showingOnlyChanged = !focusedTableName && window.AppHelpers && window.AppHelpers.getState().ui.timelineChangedOnly;
                 const emptyTitle = focusedTableName
                     ? 'Selected table is not in this version'
-                    : showingOnlyChanged
-                        ? 'No changed tables in this migration'
-                        : (version.migrationFile ? 'No tables in this migration snapshot' : 'Baseline schema is empty');
+                    : (version.migrationFile ? 'No tables in this migration snapshot' : 'Baseline schema is empty');
                 const emptyText = focusedTableName
                     ? 'Choose another version in the timeline to see when ' + escapeHtml(focusedTableName) + ' was added, changed, or removed.'
-                    : showingOnlyChanged
-                        ? 'This migration does not change any table definitions. Switch back to all tables to inspect the full schema snapshot.'
-                        : (version.migrationFile
-                            ? 'This version does not expose any tables yet. Add schema statements or open another version from the timeline above.'
-                            : 'Start by creating your first schema or migration file, then come back here to inspect the structure.');
+                    : (version.migrationFile
+                        ? 'This version does not expose any tables yet. Add schema statements or open another version from the timeline above.'
+                        : 'Start by creating your first schema or migration file, then come back here to inspect the structure.');
                 const emptyAction = focusedTableName
                     ? '<div class="empty-state-action"><button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.clearTableHistory()">Clear Focus</button></div>'
                     : '';
@@ -458,7 +451,7 @@
                     </div>
                 `;
             } else {
-                body.innerHTML = tableNames.map((name, i) => {
+                const renderCard = (name, i) => {
                     const table = tables[name];
                     let cardClass = 'table-card stagger-item';
                     let indicator = '';
@@ -468,11 +461,11 @@
                         if (changes.tablesAdded.includes(name)) {
                             cardClass += ' added';
                             indicator = '<span class="change-indicator added"></span>';
-                            statusLabel = '<span class="table-status-pill added">Added</span>';
+                            statusLabel = '<span class="visually-hidden">Added</span>';
                         } else if (changes.tablesModified.includes(name)) {
                             cardClass += ' modified';
                             indicator = '<span class="change-indicator modified"></span>';
-                            statusLabel = '<span class="table-status-pill modified">Modified</span>';
+                            statusLabel = '<span class="visually-hidden">Modified</span>';
                         }
                     }
 
@@ -490,7 +483,7 @@
                         }
 
                         const pkBadge = col.isPrimaryKey ? '<span class="col-pk">PK</span>' : '';
-                        const nullBadge = !col.nullable ? '<span class="col-nullable">NOT NULL</span>' : '';
+                        const nullBadge = !col.nullable ? '<span class="col-nullable" title="NOT NULL">not null</span>' : '';
 
                         let fkBadge = '';
                         for (const fk of table.foreignKeys) {
@@ -505,7 +498,7 @@
                                 <span class="col-name">${escapeHtml(col.name)}</span>
                                 ${pkBadge}${fkBadge}${nullBadge}
                                 <span class="col-type">${escapeHtml(col.type)}</span>
-                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
+                                <button type="button" class="btn btn-accent btn-xs card-action" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
                             </div>
                         `;
                     }).join('');
@@ -515,13 +508,13 @@
                         : [];
                     const removedColumnsHtml = removedColumns.map(col => {
                         const pkBadge = col.isPrimaryKey ? '<span class="col-pk">PK</span>' : '';
-                        const nullBadge = !col.nullable ? '<span class="col-nullable">NOT NULL</span>' : '';
+                        const nullBadge = !col.nullable ? '<span class="col-nullable" title="NOT NULL">not null</span>' : '';
                         return `
                             <div class="column-row removed-col" data-column-name="${escapeHtml(col.name)}">
                                 <span class="col-name">${escapeHtml(col.name)}</span>
                                 ${pkBadge}${nullBadge}
                                 <span class="col-type">${escapeHtml(col.type)}</span>
-                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
+                                <button type="button" class="btn btn-accent btn-xs card-action" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
                             </div>
                         `;
                     }).join('');
@@ -534,8 +527,8 @@
                                 <div class="table-card-meta">
                                     ${statusLabel}
                                     <span class="table-col-count">${table.columns.length} col${table.columns.length !== 1 ? 's' : ''}</span>
-                                    <button type="button" class="btn btn-accent btn-xs" title="Focus table history" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}')">History</button>
-                                    <button type="button" class="btn btn-accent btn-xs" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(name)}'}))">Open SQL</button>
+                                    <button type="button" class="btn btn-accent btn-xs card-action" title="Focus table history" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}')">History</button>
+                                    <button type="button" class="btn btn-accent btn-xs card-action" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(name)}'}))">Open SQL</button>
                                 </div>
                             </div>
                             <div class="table-card-body">
@@ -543,7 +536,19 @@
                             </div>
                         </div>
                     `;
-                }).join('');
+                };
+                if (foldUnchanged) {
+                    const changedNames = tableNames.filter(function(name) { return changedTableNames.has(name); });
+                    const otherNames = tableNames.filter(function(name) { return !changedTableNames.has(name); });
+                    const wasOpen = !!(body.querySelector('.unchanged-tables') && body.querySelector('.unchanged-tables').open);
+                    body.innerHTML = changedNames.map(renderCard).join('') + (otherNames.length > 0 ? `
+                        <details class="unchanged-tables"${wasOpen ? ' open' : ''}>
+                            <summary>${otherNames.length} unchanged table${otherNames.length !== 1 ? 's' : ''}</summary>
+                            <div class="unchanged-tables-body">${otherNames.map(renderCard).join('')}</div>
+                        </details>` : '');
+                } else {
+                    body.innerHTML = tableNames.map(renderCard).join('');
+                }
             }
 
             var rawSqlContainer = document.getElementById('raw-sql-section');
