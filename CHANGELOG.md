@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-22
+
 ### Fixed
 - **+ always opens the dialog.** With schema changes pending, **+** (and **New Migration** in the title bar) wrote the suggested file straight away. It now opens with the draft filled in, so you can check it first.
 - **Success shows only once the file is written.** Creating, saving, deleting and renumbering a migration reported success before the write had run, so a failed write still looked fine. The message now follows the write. If creating or saving fails, the dialog stays open with your SQL and the reason; a failed delete, renumber or export says why.
