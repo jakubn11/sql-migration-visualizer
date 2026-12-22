@@ -55,10 +55,6 @@ class VisualizerConfigurable(private val project: Project) : Configurable {
                     checkBox("Show baseline version (v0) in timeline")
                         .bindSelected(settings.state::showBaselineInTimeline)
                 }
-                row {
-                    checkBox("Auto-expand table cards when selecting a version")
-                        .bindSelected(settings.state::autoExpandTableCards)
-                }
             }
 
             group("ER Diagram") {

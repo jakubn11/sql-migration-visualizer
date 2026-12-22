@@ -129,17 +129,11 @@
         /**
          * Export the current schema version as CREATE TABLE SQL statements.
          */
-        exportSchemaAsSql: function(versionNum) {
+        exportSchemaAsSql: function(schema) {
             var state = window.AppHelpers ? window.AppHelpers.getState() : null;
             if (!state || !state.schemaVersions || !window.__bridge) return;
 
-            var version;
-            if (versionNum !== undefined) {
-                version = state.schemaVersions.find(function(v) { return window.MigrationVersions.equals(v.version, versionNum); });
-            } else {
-                version = state.schemaVersions[state.schemaVersions.length - 1];
-            }
-
+            var version = schema || state.schemaVersions[state.schemaVersions.length - 1];
             if (!version) return;
 
             var sql = '-- Schema at version ' + version.version + '\n\n';

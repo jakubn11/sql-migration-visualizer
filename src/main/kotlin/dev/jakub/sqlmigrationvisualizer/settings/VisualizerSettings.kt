@@ -38,7 +38,6 @@ class VisualizerSettings(
     @Serializable
     data class State(
         var showBaselineInTimeline: Boolean = true,
-        var autoExpandTableCards: Boolean = true,
         var defaultTab: String = "timeline",
         var preferredSqlDialect: String = "generic",
         var erShowGrid: Boolean = true,
