@@ -44,20 +44,22 @@ class MigrationGenerator {
         }
 
         // New tables go before the changes to existing ones, which may gain keys to them. A new
-        // table's key to a column an existing table only gains here waits until after those
-        // changes, as does a key that closes a cycle (SQLite keeps both inline: it can't add one).
+        // table's key to an existing table that changes here waits until after those changes (the
+        // change may add the column, or rebuild and drop the table), as does a key that closes a
+        // cycle. SQLite keeps both inline: it can't add a key later.
+        val tableChanges = comparableTables.map { (fromTable, toTable) -> generateTableChanges(fromTable, toTable, dialect) }
+        val changedTables = comparableTables.zip(tableChanges)
+            .filter { (_, changes) -> changes.isNotEmpty() }
+            .map { (tables, _) -> tables.second.name.lowercase() }
+            .toSet()
         val createOrder = orderByForeignKeys(remainingTo)
-        val existingColumns = comparableTables.associate { (fromTable, _) ->
-            fromTable.name.lowercase() to fromTable.columns.map { it.name.lowercase() }.toSet()
-        }
         val deferredKeys = if (dialect == SqlDialect.SQLITE) emptyList() else {
-            val needsNewColumn = createOrder.names.flatMap { name ->
-                remainingTo.getValue(name).foreignKeys.withIndex().filter { (_, fk) ->
-                    val columns = existingColumns[fk.referencedTable.lowercase()] ?: return@filter false
-                    fk.referencedColumns.any { it.lowercase() !in columns }
-                }.map { name to it.index }
+            val referencesChangedTable = createOrder.names.flatMap { name ->
+                remainingTo.getValue(name).foreignKeys.withIndex()
+                    .filter { (_, fk) -> fk.referencedTable.lowercase() in changedTables }
+                    .map { name to it.index }
             }
-            (createOrder.deferred + needsNewColumn).distinct()
+            (createOrder.deferred + referencesChangedTable).distinct()
         }
         createOrder.names.forEach { name ->
             val table = remainingTo.getValue(name)
@@ -65,9 +67,7 @@ class MigrationGenerator {
             statements.add(withWarning(unmodeledWarning(table), generateCreateTable(table, dialect, skipForeignKeys = skipped)))
         }
 
-        comparableTables.forEach { (fromTable, toTable) ->
-            statements += generateTableChanges(fromTable, toTable, dialect)
-        }
+        tableChanges.forEach { statements += it }
 
         deferredKeys.forEach { (name, index) ->
             val table = remainingTo.getValue(name)

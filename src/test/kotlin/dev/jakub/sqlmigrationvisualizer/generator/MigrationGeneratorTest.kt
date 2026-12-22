@@ -453,6 +453,25 @@ class MigrationGeneratorTest {
         assertFalse(sql.substringAfter("CREATE TABLE notes").substringBefore(");").contains("REFERENCES"), sql)
     }
 
+    @Test
+    fun `adds a new table's key to a table rebuilt here after the rebuild`() {
+        val sql = generator.generateMigration(
+            parsedVersion(1, "CREATE TABLE orders (id INTEGER PRIMARY KEY, legacy TEXT);"),
+            parsedVersion(
+                2,
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY);",
+                "CREATE TABLE refunds (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id));"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        val key = sql.indexOf("ALTER TABLE refunds ADD FOREIGN KEY (order_id) REFERENCES orders(id);")
+        assertTrue(key >= 0, sql)
+        val change = Regex("ALTER TABLE orders|DROP TABLE orders").find(sql)?.range?.first ?: -1
+        assertTrue(change in 0 until key, sql)
+        assertFalse(sql.substringAfter("CREATE TABLE refunds").substringBefore(");").contains("REFERENCES"), sql)
+    }
+
     private fun parsedVersion(version: Int, vararg statements: String): SchemaVersion =
         parsed(*statements).copy(version = MigrationVersion.of(version.toLong()), migrationFile = null)
 
