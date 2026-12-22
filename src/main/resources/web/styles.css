@@ -667,8 +667,8 @@ code {
 
 #schema-detail-title {
     font-size: var(--text-xl);
-    font-weight: var(--weight-bold);
-    color: var(--accent-primary);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
 }
 
 #schema-detail-subtitle {
@@ -1721,11 +1721,9 @@ code {
 .issue-guidance-label {
     display: inline-flex;
     margin-bottom: 4px;
-    font-size: var(--text-xs);
-    font-weight: var(--weight-bold);
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    color: var(--text-muted);
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    color: var(--text-secondary);
 }
 
 .issue-meta {
@@ -2280,8 +2278,8 @@ code {
 
 .modal-header h3 {
     font-size: var(--text-xl);
-    font-weight: var(--weight-bold);
-    color: var(--accent-primary);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
 }
 
 .modal-body {
@@ -2368,8 +2366,6 @@ code {
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
     color: var(--text-secondary);
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
 }
 
 .form-input {
@@ -2387,7 +2383,6 @@ code {
 
 .form-input:focus {
     border-color: var(--accent-primary);
-    background: var(--control-bg-quiet);
     box-shadow: var(--control-focus-shadow);
 }
 
@@ -2718,7 +2713,7 @@ code {
     gap: var(--space-md);
     margin: var(--space-sm) var(--chrome-padding-x) 0;
     padding: var(--space-sm) var(--space-md);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     border: 1px solid transparent;
 }
 
@@ -3298,8 +3293,6 @@ code {
 }
 
 #panel-timeline #schema-detail-title {
-    font-size: var(--text-2xl);
-    font-weight: var(--weight-bold);
     line-height: 1.25;
     word-break: break-word;
 }
@@ -3313,7 +3306,6 @@ code {
 
 #panel-timeline .version-risk {
     margin: 4px var(--panel-padding) 0;
-    border-radius: 10px;
 }
 
 #panel-timeline .schema-detail-toolbar {
@@ -4327,23 +4319,6 @@ code {
 .form-input,
 .form-input::placeholder {
     font-family: var(--font-sans);
-}
-
-.float-panel-title,
-#schema-detail-title,
-.modal-header h3 {
-    font-size: var(--text-xl);
-    font-weight: var(--weight-semibold);
-    color: var(--text-primary);
-}
-
-.form-label,
-.issue-guidance-label {
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
-    letter-spacing: 0;
-    text-transform: none;
-    color: var(--text-secondary);
 }
 
 .validation-summary-card,
