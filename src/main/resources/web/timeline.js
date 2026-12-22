@@ -213,7 +213,6 @@
             const displayVersions = getDisplayVersions(state);
             if (index < 0 || index >= displayVersions.length) return;
             const ui = state.ui || (state.ui = {});
-            ui.erFocusTable = null;
             ui.timelineFocus = null;
             if (extend) {
                 const anchor = typeof ui.historyAnchor === 'number' ? ui.historyAnchor : state.selectedVersion;
@@ -552,11 +551,11 @@
                 if (foldUnchanged) {
                     const changedNames = tableNames.filter(function(name) { return changedTableNames.has(name); });
                     const otherNames = tableNames.filter(function(name) { return !changedTableNames.has(name); });
-                    const wasOpen = !!(body.querySelector('.unchanged-tables') && body.querySelector('.unchanged-tables').open);
+                    const wasOpen = !!(body.querySelector('.fold') && body.querySelector('.fold').open);
                     body.innerHTML = changedNames.map(renderCard).join('') + (otherNames.length > 0 ? `
-                        <details class="unchanged-tables"${wasOpen ? ' open' : ''}>
+                        <details class="fold"${wasOpen ? ' open' : ''}>
                             <summary>${otherNames.length} unchanged table${otherNames.length !== 1 ? 's' : ''}</summary>
-                            <div class="unchanged-tables-body">${otherNames.map(renderCard).join('')}</div>
+                            <div class="fold-body">${otherNames.map(renderCard).join('')}</div>
                         </details>` : '');
                 } else {
                     body.innerHTML = tableNames.map(renderCard).join('');

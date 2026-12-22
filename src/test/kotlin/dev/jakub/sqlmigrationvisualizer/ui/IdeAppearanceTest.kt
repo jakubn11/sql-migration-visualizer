@@ -30,10 +30,17 @@ class IdeAppearanceTest {
     @Test
     fun `a ground too mid-toned for the brand text keeps the plugin's own surfaces`() {
         val darcula = IdeAppearance(isDark = true, panelBackground = Color(0x3C3F41)).cssVariables()
-        val classicLight = IdeAppearance(isDark = false, panelBackground = Color(0xF2F2F2)).cssVariables()
+        val greyLight = IdeAppearance(isDark = false, panelBackground = Color(0xE0E0E0)).cssVariables()
 
         assertNull(darcula["--bg-primary"])
-        assertNull(classicLight["--bg-primary"])
+        assertNull(greyLight["--bg-primary"])
+    }
+
+    @Test
+    fun `the classic Light theme's grey is adopted`() {
+        val variables = IdeAppearance(isDark = false, panelBackground = Color(0xF2F2F2)).cssVariables()
+
+        assertEquals("#f2f2f2", variables["--bg-primary"])
     }
 
     @Test
@@ -98,5 +105,25 @@ class IdeAppearanceTest {
             assertEquals(token(darkBlock, "color-warning"), IdeAppearance.hex(warning))
             assertEquals(token(darkBlock, "color-error"), IdeAppearance.hex(error))
         }
+    }
+
+    @Test
+    fun `sql and status colours keep readable contrast on the light and dark surfaces`() {
+        val css = javaClass.getResource("/web/styles.css")!!.readText()
+        val dark = css.substringAfter(":root {").substringBefore("[data-theme=\"light\"]")
+        val light = css.substringAfter("[data-theme=\"light\"] {").substringBefore("}")
+        val names = listOf("accent-secondary", "color-success", "color-warning", "color-error", "color-info") +
+            listOf("keyword", "string", "number", "type", "function", "comment", "table").map { "sql-$it" }
+
+        fun token(block: String, name: String) =
+            Color.decode(Regex("--$name:\\s*(#[0-9A-Fa-f]{6});").find(block)!!.groupValues[1])
+
+        val tooFaint = listOf("light" to light, "dark" to dark).flatMap { (theme, block) ->
+            listOf("bg-primary", "bg-secondary", "bg-tertiary").flatMap { ground ->
+                names.filter { IdeAppearance.contrast(token(block, it), token(block, ground)) < IdeAppearance.MIN_TEXT_CONTRAST }
+                    .map { "$theme: $it on $ground" }
+            }
+        }
+        assertEquals(emptyList(), tooFaint)
     }
 }

@@ -2,7 +2,7 @@
  * SQL Migration Visualizer — Search Module
  *
  * Provides search across all tables and columns in all schema versions.
- * Results support timeline, diff, and ER navigation with keyboard control.
+ * Each table and column is listed once and opens in Timeline, by click or keyboard.
  */
 (function() {
     'use strict';
@@ -44,7 +44,7 @@
         if (e.key === 'Enter' && renderedResults.length > 0) {
             e.preventDefault();
             var target = renderedResults[Math.max(0, selectedIndex)];
-            openResult(target, 'timeline');
+            openResult(target);
         }
     });
 
@@ -77,40 +77,15 @@
             return;
         }
 
+        // One result per table and per column, opening the first migration that has it.
         var lowerQuery = query.toLowerCase();
-        var versionCount = state.schemaVersions.length;
         var matches = [];
-        var seen = {};
-
-        state.schemaVersions.forEach(function(version, versionIndex) {
-            Object.keys(version.tables).forEach(function(tableName) {
-                var table = version.tables[tableName];
-                var tableRank = rankMatch(tableName, lowerQuery);
-                if (tableRank >= 0) {
-                    pushMatch({
-                        kind: 'table',
-                        tableName: tableName,
-                        columnName: '',
-                        version: version.version,
-                        versionIndex: versionIndex,
-                        rank: tableRank,
-                        age: versionCount - versionIndex
-                    });
-                }
-
-                table.columns.forEach(function(column) {
-                    var columnRank = rankMatch(column.name, lowerQuery);
-                    if (columnRank >= 0) {
-                        pushMatch({
-                            kind: 'column',
-                            tableName: tableName,
-                            columnName: column.name,
-                            version: version.version,
-                            versionIndex: versionIndex,
-                            rank: columnRank,
-                            age: versionCount - versionIndex
-                        });
-                    }
+        var seen = new Set();
+        window.AppHelpers.displayedVersions().forEach(function(schema) {
+            Object.keys(schema.tables).forEach(function(tableName) {
+                addMatch('table', tableName, '', tableName, schema);
+                schema.tables[tableName].columns.forEach(function(column) {
+                    addMatch('column', tableName, column.name, column.name, schema);
                 });
             });
         });
@@ -118,7 +93,6 @@
         matches.sort(function(a, b) {
             if (a.kind !== b.kind) return a.kind === 'table' ? -1 : 1;
             if (a.rank !== b.rank) return a.rank - b.rank;
-            if (a.age !== b.age) return a.age - b.age;
             if (a.tableName !== b.tableName) return a.tableName.localeCompare(b.tableName);
             return a.columnName.localeCompare(b.columnName);
         });
@@ -136,16 +110,12 @@
         renderResults(lowerQuery, matches.length);
         resultsEl.style.display = 'block';
 
-        function pushMatch(match) {
-            var key = [
-                match.kind,
-                match.tableName,
-                match.columnName,
-                match.version
-            ].join('|');
-            if (seen[key]) return;
-            seen[key] = true;
-            matches.push(match);
+        function addMatch(kind, tableName, columnName, text, schema) {
+            var rank = rankMatch(text, lowerQuery);
+            var key = kind + '\u0000' + tableName + '\u0000' + columnName;
+            if (rank < 0 || seen.has(key)) return;
+            seen.add(key);
+            matches.push({ kind: kind, tableName: tableName, columnName: columnName, schema: schema, rank: rank });
         }
     }
 
@@ -154,24 +124,11 @@
             var title = result.kind === 'table'
                 ? highlightMatch(result.tableName, lowerQuery)
                 : highlightMatch(result.tableName, lowerQuery) + '<span class="search-result-separator">.</span>' + highlightMatch(result.columnName, lowerQuery);
-            var meta = result.kind === 'table'
-                ? 'Table match'
-                : 'Column match in ' + escapeHtml(result.tableName);
 
             return '<div class="search-result-item' + (index === selectedIndex ? ' is-selected' : '') + '" ' +
-                'data-index="' + index + '">' +
-                '<div class="search-result-body">' +
-                    '<div class="search-result-heading">' +
-                        '<span class="search-result-label">' + title + '</span>' +
-                        '<span class="search-result-version">v' + escapeHtml(String(result.version)) + '</span>' +
-                    '</div>' +
-                    '<div class="search-result-meta">' + escapeHtml(meta) + '</div>' +
-                '</div>' +
-                '<div class="search-result-actions">' +
-                    '<button type="button" class="btn btn-ghost btn-sm search-action-btn" data-view="timeline" data-index="' + index + '">Timeline</button>' +
-                    '<button type="button" class="btn btn-ghost btn-sm search-action-btn" data-view="diff" data-index="' + index + '">Diff</button>' +
-                    '<button type="button" class="btn btn-ghost btn-sm search-action-btn" data-view="er" data-index="' + index + '">ER</button>' +
-                '</div>' +
+                'data-index="' + index + '" title="' + (result.kind === 'table' ? 'Table' : 'Column') + ', first in V' + escapeHtml(String(result.schema.version)) + '">' +
+                '<span class="search-result-label">' + title + '</span>' +
+                '<span class="search-result-version">V' + escapeHtml(String(result.schema.version)) + '</span>' +
             '</div>';
         }).join('');
 
@@ -188,15 +145,7 @@
             });
             item.addEventListener('click', function() {
                 var result = renderedResults[parseInt(item.dataset.index, 10)];
-                openResult(result, 'timeline');
-            });
-        });
-
-        resultsEl.querySelectorAll('.search-action-btn').forEach(function(button) {
-            button.addEventListener('click', function(e) {
-                e.stopPropagation();
-                var result = renderedResults[parseInt(button.dataset.index, 10)];
-                openResult(result, button.dataset.view);
+                openResult(result);
             });
         });
     }
@@ -207,6 +156,8 @@
             ? 0
             : Math.max(0, Math.min(renderedResults.length - 1, selectedIndex + direction));
         syncSelection();
+        var selected = resultsEl.querySelector('.search-result-item.is-selected');
+        if (selected) selected.scrollIntoView({ block: 'nearest' });
     }
 
     function syncSelection() {
@@ -215,13 +166,12 @@
         });
     }
 
-    function openResult(result, view) {
+    function openResult(result) {
         if (!result || !window.AppActions || !window.AppActions.openSearchResult) return;
         window.AppActions.openSearchResult({
             tableName: result.tableName,
             columnName: result.columnName,
-            version: result.version,
-            view: view
+            schema: result.schema
         });
         clearSearch();
     }

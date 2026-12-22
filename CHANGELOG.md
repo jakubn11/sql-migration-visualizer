@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **The diagram shows the migration you picked when two files share a version.** It always showed the first of them. **Schema as SQL** now exports the picked one too.
+- **Hovering a table highlights only what it is related to.** Every table with a relationship lit up, and stayed lit after the pointer left.
+- **Relationship lines go around tables** instead of passing behind ones they don't belong to.
+- **Zoom and Fit work in narrow windows.** Under 860 px wide they were missing; they now sit just above the dock.
+- **Diff's header stays on one row at every width.** In a narrow window × and **Generate migration** took rows of their own and pushed the changes out of view. The version lists now scroll, so a long history no longer runs off the panel.
+- **Search lists each table and column once**, with the first version that has it. It repeated them for every version. A click or Enter opens the result in Timeline, so its three buttons are gone.
+- **Messages no longer cover the dock**, and an error stays until you close it.
+- **Light theme text is easier to read.** Column types, SQL strings, functions and comments, and the green, amber and blue status colours are darker, all at least 4.5:1. SQL comments are lighter in the dark theme. With these colours the panel also takes on the classic Light theme's grey background, as it already did in the New UI's.
+- **SQL wraps between words**, not in the middle of them.
+
+### Changed
+- **Shorter Problems cards.** Each shows the problem and its buttons, with the explanation folded under **Why and how to fix**. For a duplicate version, each file has its own row.
+- **A missing version number is a warning**, not an error: migrations still run with one skipped.
+- **Diff folds unchanged columns** and says what changed in words ("1 column removed"). **Show unchanged columns in diff view** still hides them entirely.
+
+### Removed
+- The **Auto-expand table cards when selecting a version** setting, which did nothing.
+
 ## [2.0.1] - 2026-12-22
 
 ### Fixed

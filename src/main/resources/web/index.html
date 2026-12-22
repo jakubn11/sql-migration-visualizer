@@ -12,18 +12,6 @@
     <div id="app" data-mode="timeline">
         <section id="panel-er-diagram" class="stage" aria-label="Schema diagram">
             <canvas id="er-canvas"></canvas>
-            <div class="er-controls" hidden>
-                <div class="diff-selector">
-                    <div class="version-dropdown" data-select-id="er-version">
-                        <button type="button" class="version-dropdown-trigger" aria-haspopup="listbox" aria-expanded="false">
-                            <span class="version-dropdown-label">Select version</span>
-                            <svg class="version-dropdown-chevron" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M7 10l5 5 5-5z" fill="currentColor"/></svg>
-                        </button>
-                        <div class="version-dropdown-menu" role="listbox"></div>
-                    </div>
-                    <select id="er-version" class="version-select-native" tabindex="-1" aria-hidden="true"></select>
-                </div>
-            </div>
             <div id="stage-caption" class="stage-caption" aria-live="polite"></div>
         </section>
 
@@ -162,7 +150,10 @@
                         </div>
                         <select id="diff-to" class="version-select-native" tabindex="-1" aria-hidden="true"></select>
                     </div>
-                    <button class="btn btn-primary btn-sm" id="btn-generate-migration" style="display:none">Generate migration</button>
+                    <button class="btn btn-primary btn-sm" id="btn-generate-migration" title="Generate migration" style="display:none">
+                        <svg class="btn-generate-icon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zm2 14h-3v3h-2v-3H8v-2h3v-3h2v3h3zm-3-7V3.5L18.5 9z" fill="currentColor"/></svg>
+                        <span class="btn-generate-label">Generate migration</span>
+                    </button>
                     <button type="button" class="icon-btn panel-close" data-close-panel title="Close Diff (Esc)" aria-label="Close Diff"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg></button>
                 </div>
                 <div id="diff-summary" aria-live="polite"></div>
@@ -332,7 +323,7 @@
         </div>
     </div>
 
-    <div id="toast-container" aria-live="polite" aria-atomic="true"></div>
+    <div id="toast-container" aria-live="polite"></div>
 
     <script>
 {{appJs}}

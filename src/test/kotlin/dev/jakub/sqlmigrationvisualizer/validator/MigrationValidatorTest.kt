@@ -44,6 +44,8 @@ class MigrationValidatorTest {
         assertNotNull(issue)
         assertEquals(versions(2, 3), issue.missingVersions)
         assertEquals(versions(1, 4), issue.contextVersions)
+        assertEquals(ValidationSeverity.WARNING, issue.severity)
+        assertTrue(result.isValid)
         assertTrue(issue.suggestedFix.orEmpty().contains("continuous"))
     }
 

@@ -109,8 +109,8 @@ data class IdeAppearance(
             textMuted = Color(0x5D6C82),
             accentPrimary = Color(0x3B5BDB),
             accentPrimaryHover = Color(0x2F4BC4),
-            success = Color(0x0A7F50),
-            warning = Color(0xA35F00),
+            success = Color(0x0A7449),
+            warning = Color(0x945600),
             error = Color(0xC23030),
         )
 

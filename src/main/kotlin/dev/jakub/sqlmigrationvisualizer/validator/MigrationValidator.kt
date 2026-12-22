@@ -112,7 +112,7 @@ class MigrationValidator {
 
             issues.add(
                 ValidationIssue(
-                    severity = ValidationSeverity.ERROR,
+                    severity = ValidationSeverity.WARNING,
                     message = message,
                     code = ValidationIssueCode.VERSION_GAP,
                     details = details,

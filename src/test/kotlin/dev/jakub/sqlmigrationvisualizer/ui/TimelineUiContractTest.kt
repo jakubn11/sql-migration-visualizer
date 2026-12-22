@@ -103,6 +103,14 @@ class TimelineUiContractTest {
         assertFalse(sources.any { it.contains("__bridge.createMigration(") })
     }
 
+    @Test
+    fun `the diagram and the SQL export get a schema, not a version two files can share`() {
+        val appJs = resourceText("/web/app.js")
+
+        assertContains(appJs, "ERDiagramModule.render(state, schema)")
+        assertContains(appJs, "exportSchemaAsSql(stageSchema())")
+    }
+
     private fun resourceText(path: String): String =
         javaClass.getResourceAsStream(path)
             ?.bufferedReader()

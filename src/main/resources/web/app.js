@@ -91,7 +91,6 @@
         activeTab: 'timeline',
         settings: {
             showBaselineInTimeline: true,
-            autoExpandTableCards: true,
             defaultTab: 'timeline',
             preferredSqlDialect: 'generic',
             erShowGrid: true,
@@ -114,8 +113,6 @@
             historyCollapsed: false,
             historyAnchor: null,
             timelineFocus: null,
-            diffFocus: null,
-            erFocusTable: null,
             initialSettingsApplied: false,
             collapsedSections: {
                 utilityBar: false,
@@ -453,31 +450,29 @@
         renderStage();
     }
 
-    // The diagram under the panels shows the selected migration, or the diff's newer end.
     function displayedVersions() {
         const versions = state.schemaVersions || [];
         const showBaseline = !state.settings || state.settings.showBaselineInTimeline !== false;
         return showBaseline ? versions : versions.filter(function(v) { return v.migrationFile != null; });
     }
 
-    function stageVersion() {
+    // The schema the diagram under the panels shows: the selected migration's, or the diff's newer
+    // end. The schema itself, not its version, which two files can share.
+    function stageSchema() {
         if (state.activeTab === 'diff') {
             const toSelect = document.getElementById('diff-to');
-            if (toSelect && toSelect.value) return toSelect.value;
+            const index = toSelect && toSelect.value ? findVersionIndex(toSelect.value) : -1;
+            if (index >= 0) return state.schemaVersions[index];
         }
         const displayVersions = displayedVersions();
-        const selected = displayVersions[state.selectedVersion] || displayVersions[displayVersions.length - 1];
-        return selected ? selected.version : null;
+        return displayVersions[state.selectedVersion] || displayVersions[displayVersions.length - 1] || null;
     }
 
     function renderStage() {
         updateVersionBar();
-        const version = stageVersion();
-        if (version != null) setErVersion(version);
         updateStageInsets();
-        if (window.ERDiagramModule && state.schemaVersions && state.schemaVersions.length > 0) {
-            window.ERDiagramModule.render(state);
-        }
+        const schema = stageSchema();
+        if (window.ERDiagramModule && schema) window.ERDiagramModule.render(state, schema);
     }
 
     // Tells the diagram which part of the stage the floating panels leave open, so Fit and
@@ -503,6 +498,9 @@
         if (side && side.height > box.height * 0.5) insets.right = box.right - side.left;
         const dock = visible(document.getElementById('dock'));
         if (dock) insets.bottom = box.bottom - dock.top;
+        // In a narrow window zoom floats above the dock.
+        const zoom = visible(document.getElementById('er-zoom'));
+        if (dock && zoom && zoom.top < dock.top) insets.bottom = box.bottom - zoom.top;
         window.ERDiagramModule.setInsets(insets);
     }
 
@@ -646,10 +644,10 @@
         const menu = document.getElementById('export-menu');
         const button = document.getElementById('btn-export-menu');
         if (!menu || !button) return;
-        const version = stageVersion();
+        const schema = stageSchema();
         const title = document.getElementById('export-menu-title');
         const sqlHint = document.getElementById('export-sql-hint');
-        const label = version != null ? 'V' + version : '';
+        const label = schema ? 'V' + schema.version : '';
         if (title) title.textContent = label ? 'Export ' + label : 'Export';
         if (sqlHint) sqlHint.textContent = label ? 'CREATE statements at ' + label : 'CREATE statements';
         menu.hidden = false;
@@ -669,7 +667,7 @@
     function runExport(kind) {
         closeExportMenu();
         if (!window.ExportModule) return;
-        if (kind === 'sql') window.ExportModule.exportSchemaAsSql(stageVersion());
+        if (kind === 'sql') window.ExportModule.exportSchemaAsSql(stageSchema());
         else if (kind === 'json') window.ExportModule.exportSchemaAsJson();
         else if (kind === 'png') window.ExportModule.exportErAsPng();
     }
@@ -839,19 +837,17 @@
         }
     }
 
-    // ===== Version Selectors (for Diff and ER views) =====
+    // ===== Version Selectors (for Diff) =====
     function updateVersionSelectors() {
         const versions = state.schemaVersions;
         const diffFrom = document.getElementById('diff-from');
         const diffTo = document.getElementById('diff-to');
-        const erVersion = document.getElementById('er-version');
         const previousValues = {
             diffFrom: diffFrom.value,
-            diffTo: diffTo.value,
-            erVersion: erVersion.value
+            diffTo: diffTo.value
         };
 
-        [diffFrom, diffTo, erVersion].forEach(sel => {
+        [diffFrom, diffTo].forEach(sel => {
             sel.innerHTML = '';
             versions.forEach(v => {
                 const opt = document.createElement('option');
@@ -885,21 +881,12 @@
             diffTo.value = String(versions[0].version);
         }
 
-        if (versions.length > 0) {
-            erVersion.value = hasVersionOption(erVersion, previousValues.erVersion)
-                ? previousValues.erVersion
-                : String(versions[versions.length - 1].version);
-        }
-
-        [diffFrom, diffTo, erVersion].forEach(syncVersionDropdown);
+        [diffFrom, diffTo].forEach(syncVersionDropdown);
 
         // Bind change events
         diffFrom.onchange = diffTo.onchange = function() {
             persistDiffSelection();
             renderActivePanel();
-        };
-        erVersion.onchange = function() {
-            if (window.ERDiagramModule) window.ERDiagramModule.render(state);
         };
     }
 
@@ -940,13 +927,6 @@
 
         syncVersionDropdown(fromSelect);
         syncVersionDropdown(toSelect);
-    }
-
-    function setErVersion(version) {
-        const erSelect = document.getElementById('er-version');
-        if (!erSelect || !hasVersionOption(erSelect, version)) return;
-        erSelect.value = String(version);
-        syncVersionDropdown(erSelect);
     }
 
     function highlightElement(element) {
@@ -1000,63 +980,16 @@
         return versions.length > 0 ? versions[versions.length - 1].version : null;
     }
 
-    function focusDiffMatch(tableName, columnName) {
-        window.requestAnimationFrame(function() {
-            var table = document.querySelector('.diff-table-section[data-table-name="' + escapeCss(tableName) + '"]');
-            if (!table) return;
-            highlightElement(table);
-
-            if (!columnName) return;
-            var column = table.querySelector('.diff-line[data-column-name="' + escapeCss(columnName) + '"]');
-            if (column) {
-                highlightElement(column);
-            }
-        });
-    }
-
+    // Opens a search match in Timeline: the migration it names, with the table (and column) in focus.
     function openSearchResult(result) {
-        if (!result) return;
-
-        var tableName = result.tableName || result.table || '';
-        var columnName = result.columnName || result.column || '';
-        var version = MigrationVersions.normalize(result.version);
-        var targetView = result.view || 'timeline';
-        if (!tableName || version === null) return;
-
-        var versionIndex = findVersionIndex(version);
-        if (versionIndex < 0) return;
-
-        if (targetView === 'timeline') {
-            state.ui.erFocusTable = null;
-            selectTimelineVersion(version);
-            state.ui.timelineFocus = { tableName: tableName, columnName: columnName || null };
-            switchTab('timeline');
-            focusTimelineMatch(tableName, columnName);
-            return;
-        }
-
-        if (targetView === 'diff') {
-            state.ui.erFocusTable = null;
-            var fromIndex = versionIndex > 0 ? versionIndex - 1 : versionIndex;
-            var toIndex = versionIndex;
-            if (versionIndex === 0 && state.schemaVersions.length > 1) {
-                toIndex = 1;
-            }
-            var fromVersion = state.schemaVersions[fromIndex].version;
-            var toVersion = state.schemaVersions[toIndex].version;
-            setDiffVersions(fromVersion, toVersion);
-            state.ui.diffFocus = { tableName: tableName, columnName: columnName || null };
-            switchTab('diff');
-            focusDiffMatch(tableName, columnName);
-            return;
-        }
-
-        if (targetView === 'er') {
-            selectTimelineVersion(version);
-            setErVersion(version);
-            state.ui.erFocusTable = tableName;
-            switchTab('er-diagram');
-        }
+        if (!result || !result.tableName) return;
+        const index = displayedVersions().indexOf(result.schema);
+        if (index < 0) return;
+        const columnName = result.columnName || null;
+        state.selectedVersion = index;
+        state.ui.timelineFocus = { tableName: result.tableName, columnName: columnName };
+        switchTab('timeline');
+        focusTimelineMatch(result.tableName, columnName);
     }
 
     function buildGapDraft(issue) {
@@ -1273,6 +1206,10 @@
     function openVersionDropdown(dropdown, focusSelected, focusLast) {
         if (!dropdown) return;
         dropdown.classList.add('open');
+        // Only the menu scrolls to the selected version, not the panel around it.
+        const menu = dropdown.querySelector('.version-dropdown-menu');
+        const current = dropdown.querySelector('.version-dropdown-option.selected');
+        if (menu && current) menu.scrollTop = current.offsetTop - menu.clientHeight / 2;
         const trigger = dropdown.querySelector('.version-dropdown-trigger');
         if (trigger) {
             trigger.setAttribute('aria-expanded', 'true');
@@ -1317,27 +1254,47 @@
         label.textContent = selectedOption ? selectedOption.textContent : 'Select version';
     }
 
+    const CLOSE_ICON = '<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg>';
+
     function showToast(message, tone) {
         const container = document.getElementById('toast-container');
         if (!container || !message) return;
 
+        const isError = tone === 'error';
         const toast = document.createElement('div');
         toast.className = 'toast toast-' + (tone || 'success');
-        toast.textContent = message;
+        const text = document.createElement('span');
+        text.className = 'toast-text';
+        text.textContent = message;
+        toast.appendChild(text);
+
+        function dismiss() {
+            toast.classList.remove('visible');
+            window.setTimeout(function() { toast.remove(); }, 180);
+        }
+
+        // An error stays until it is closed, so it can't be missed. The same one again replaces it.
+        if (isError) {
+            container.querySelectorAll('.toast-error').forEach(function(shown) {
+                if (shown.querySelector('.toast-text').textContent === message) shown.remove();
+            });
+            toast.setAttribute('role', 'alert');
+            const close = document.createElement('button');
+            close.type = 'button';
+            close.className = 'icon-btn toast-close';
+            close.title = 'Dismiss';
+            close.setAttribute('aria-label', 'Dismiss');
+            close.innerHTML = CLOSE_ICON;
+            close.addEventListener('click', dismiss);
+            toast.appendChild(close);
+        }
         container.appendChild(toast);
 
         window.requestAnimationFrame(function() {
             toast.classList.add('visible');
         });
 
-        window.setTimeout(function() {
-            toast.classList.remove('visible');
-            window.setTimeout(function() {
-                if (toast.parentNode) {
-                    toast.parentNode.removeChild(toast);
-                }
-            }, 180);
-        }, tone === 'error' ? 7000 : 2400);
+        if (!isError) window.setTimeout(dismiss, 2400);
     }
 
     function copyText(text, successMessage) {
@@ -1532,32 +1489,43 @@
             }
         }
 
+        var html = '';
         if (issue.code === 'DUPLICATE_VERSION' && issue.relatedFilePaths) {
-            var renumberTarget = computeNextFreeVersion();
-            issue.relatedFilePaths.forEach(function(filePath, fileIndex) {
-                var fileName = filePath.split('/').pop();
-                var fileLabel = escapeHtml(fileName || ('File ' + (fileIndex + 1)));
-                actions.push(
-                    '<button type="button" class="btn btn-ghost btn-sm issue-action-btn" data-validation-action="open-file" data-issue-index="' + index + '" data-file-path="' + escapeHtml(filePath) + '">Open ' + fileLabel + '</button>'
-                );
-                if (isReadOnlyMigrationPath(filePath)) return;
-                actions.push(
-                    '<button type="button" class="btn btn-ghost btn-sm issue-action-btn" data-validation-action="renumber-duplicate" data-issue-index="' + index + '" data-file-path="' + escapeHtml(filePath) + '" data-target-version="' + renumberTarget + '">Renumber ' + fileLabel + ' to v' + renumberTarget + '</button>'
-                );
-            });
-        } else if (issue.filePath) {
-            actions.push('<button type="button" class="btn btn-ghost btn-sm issue-action-btn" data-validation-action="open-file" data-issue-index="' + index + '" data-file-path="' + escapeHtml(issue.filePath) + '">Open File</button>');
+            var renumberTarget = String(computeNextFreeVersion());
+            html = '<ul class="issue-files">' + issue.relatedFilePaths.map(function(filePath) {
+                return '<li>' + renderIssueFile(filePath, index) + (isReadOnlyMigrationPath(filePath) ? '' :
+                    '<button type="button" class="btn btn-ghost btn-sm issue-action-btn" data-validation-action="renumber-duplicate" data-issue-index="' + index + '" data-file-path="' + escapeHtml(filePath) + '" data-target-version="' + escapeHtml(renumberTarget) + '" aria-label="Renumber ' + escapeHtml(fileNameOf(filePath)) + ' to v' + escapeHtml(renumberTarget) + '">Renumber to v' + escapeHtml(renumberTarget) + '</button>') + '</li>';
+            }).join('') + '</ul>';
         }
 
         if (issue.tableName) {
             actions.push('<button type="button" class="btn btn-ghost btn-sm issue-action-btn" data-validation-action="show-history" data-issue-index="' + index + '">View Table History</button>');
         }
 
-        if (actions.length === 0) {
-            return '';
-        }
+        return html + (actions.length > 0 ? '<div class="issue-actions">' + actions.join('') + '</div>' : '');
+    }
 
-        return '<div class="issue-actions">' + actions.join('') + '</div>';
+    function fileNameOf(filePath) {
+        return String(filePath || '').split('/').pop();
+    }
+
+    // The file's name, which opens it in the editor.
+    function renderIssueFile(filePath, index) {
+        return '<button type="button" class="issue-file-link issue-action-btn" data-validation-action="open-file" data-issue-index="' + index + '" data-file-path="' + escapeHtml(filePath) + '" title="Open ' + escapeHtml(fileNameOf(filePath)) + '">' + escapeHtml(fileNameOf(filePath)) + '</button>';
+    }
+
+    // Why an issue matters and what to do about it, folded so the card stays a title and its fix.
+    function renderIssueGuidance(issue) {
+        var sections = [
+            ['Why it matters', issue.explanation],
+            ['Suggested fix', issue.suggestedFix],
+            ['Details', issue.details]
+        ].filter(function(section) { return section[1]; });
+        if (sections.length === 0) return '';
+        return '<details class="fold issue-more"><summary>Why and how to fix</summary><div class="fold-body">' +
+            sections.map(function(section) {
+                return '<div class="issue-guidance"><span class="issue-guidance-label">' + section[0] + '</span><div class="issue-details">' + escapeHtml(section[1]) + '</div></div>';
+            }).join('') + '</div></details>';
     }
 
     // ===== Validation Rendering =====
@@ -1576,12 +1544,11 @@
             return;
         }
 
-        const iconSvg = result.isValid
+        const iconSvg = result.issues.every(function(issue) { return issue.severity === 'INFO'; })
             ? '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z" fill="currentColor"/></svg>'
             : '<svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z" fill="currentColor"/></svg>';
         const errorCount = result.issues.filter(function(issue) { return issue.severity === 'ERROR'; }).length;
         const warningCount = result.issues.filter(function(issue) { return issue.severity === 'WARNING'; }).length;
-        const infoCount = result.issues.filter(function(issue) { return issue.severity === 'INFO'; }).length;
 
         if (result.issues.length === 0) {
             // When nothing's wrong the summary card is just noise — the empty
@@ -1596,18 +1563,11 @@
             return;
         }
 
-        const pills = [];
-        if (errorCount > 0) pills.push(`<span class="validation-pill error"><strong>${errorCount}</strong> error${errorCount !== 1 ? 's' : ''}</span>`);
-        if (warningCount > 0) pills.push(`<span class="validation-pill warning"><strong>${warningCount}</strong> warning${warningCount !== 1 ? 's' : ''}</span>`);
-        if (infoCount > 0) pills.push(`<span class="validation-pill info"><strong>${infoCount}</strong> info</span>`);
-
+        const tone = errorCount > 0 ? 'invalid' : (warningCount > 0 ? 'warning' : 'valid');
         summaryEl.innerHTML = `
-            <div class="validation-summary-card ${result.isValid ? 'valid' : 'invalid'}">
-                <div class="validation-icon ${result.isValid ? 'valid' : 'invalid'}">${iconSvg}</div>
-                <div class="validation-summary-copy">
-                    <div class="validation-summary-text">${escapeHtml(result.summary)}</div>
-                    ${pills.length > 0 ? `<div class="validation-summary-pills">${pills.join('')}</div>` : ''}
-                </div>
+            <div class="validation-summary-card ${tone}">
+                <div class="validation-icon ${tone}">${iconSvg}</div>
+                <div class="validation-summary-text">${escapeHtml(result.summary)}</div>
             </div>
         `;
 
@@ -1615,28 +1575,18 @@
             const severityClass = issue.severity.toLowerCase();
             const severityLabel = { ERROR: 'E', WARNING: 'W', INFO: 'I' }[issue.severity] || '?';
 
-            let metaHtml = '';
-            if (issue.version != null || issue.filePath) {
-                metaHtml = '<div class="issue-meta">';
-                if (issue.version != null) {
-                    metaHtml += `<span class="issue-tag">v${escapeHtml(String(issue.version))}</span>`;
-                }
-                if (issue.filePath) {
-                    metaHtml += `<span class="issue-file-link" onclick="window.__bridge && window.__bridge.openFile('${escapeJs(issue.filePath)}')">${escapeHtml(issue.filePath.split('/').pop())}</span>`;
-                }
-                metaHtml += '</div>';
-            }
+            const meta = [];
+            if (issue.version != null) meta.push(`<span class="issue-tag">v${escapeHtml(String(issue.version))}</span>`);
+            if (issue.filePath && issue.code !== 'DUPLICATE_VERSION') meta.push(renderIssueFile(issue.filePath, i));
 
             return `
-                <div class="issue-card ${severityClass} stagger-item" style="animation-delay: ${i * 0.03}s">
-                    <div class="issue-severity ${severityClass}">${severityLabel}</div>
+                <div class="issue-card stagger-item" style="animation-delay: ${i * 0.03}s">
+                    <div class="issue-severity ${severityClass}" title="${issue.severity.charAt(0) + issue.severity.slice(1).toLowerCase()}">${severityLabel}</div>
                     <div class="issue-content">
                         <div class="issue-message">${escapeHtml(issue.message)}</div>
-                        ${issue.explanation ? `<div class="issue-guidance"><span class="issue-guidance-label">Why it matters</span><div class="issue-details">${escapeHtml(issue.explanation)}</div></div>` : ''}
-                        ${issue.suggestedFix ? `<div class="issue-guidance"><span class="issue-guidance-label">Suggested fix</span><div class="issue-details">${escapeHtml(issue.suggestedFix)}</div></div>` : ''}
-                        ${issue.details ? `<div class="issue-guidance"><span class="issue-guidance-label">Details</span><div class="issue-details">${escapeHtml(issue.details)}</div></div>` : ''}
-                        ${metaHtml}
+                        ${meta.length > 0 ? `<div class="issue-meta">${meta.join('')}</div>` : ''}
                         ${renderValidationActions(issue, i)}
+                        ${renderIssueGuidance(issue)}
                     </div>
                 </div>
             `;
@@ -1692,7 +1642,6 @@
         },
         showTableHistory: function(tableName, preferredVersion, columnName) {
             if (!tableName) return;
-            state.ui.erFocusTable = null;
             state.ui.timelineFocus = {
                 tableName: tableName,
                 columnName: columnName || null
@@ -1748,9 +1697,9 @@
             state.selectedVersion = version;
         },
         findVersionIndex: findVersionIndex,
+        displayedVersions: displayedVersions,
         findLatestVersionContainingTable: findLatestVersionContainingTable,
         setDiffVersions: setDiffVersions,
-        setErVersion: setErVersion,
         syncVersionDropdown: syncVersionDropdown,
         getPreferredMigrationExtension: getPreferredMigrationExtension,
         getSuggestedMigrationFileName: function(optionsOrBaseName, maybeVersion, maybeName) {

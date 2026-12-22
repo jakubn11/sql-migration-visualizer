@@ -9,6 +9,10 @@
 
     const MAX_OTHER_STATEMENTS = 20;
 
+    function plural(count, noun) {
+        return count + ' ' + noun + (count === 1 ? '' : 's');
+    }
+
     const SchemaDiffModule = {
         render: function(state) {
             const versions = state.schemaVersions;
@@ -294,45 +298,52 @@
             const showUnchanged = !window.AppHelpers || !window.AppHelpers.getState().settings || window.AppHelpers.getState().settings.diffShowUnchangedColumns !== false;
 
             return diff.map(function(tableDiff, index) {
-                const filteredColumns = showUnchanged
-                    ? tableDiff.columns
-                    : tableDiff.columns.filter(function(column) { return column.status !== 'unchanged'; });
-
-                const linesHtml = filteredColumns.map(function(column) {
-                    return SchemaDiffModule.renderColumnLine(column, tableDiff.name);
-                }).join('');
+                const renderLine = function(column) { return SchemaDiffModule.renderColumnLine(column, tableDiff.name); };
+                const isUnchanged = function(column) { return column.status === 'unchanged'; };
+                const linesHtml = tableDiff.columns.filter(function(column) { return !isUnchanged(column); }).map(renderLine).join('');
+                const unchanged = showUnchanged ? tableDiff.columns.filter(isUnchanged) : [];
+                const unchangedHtml = unchanged.length === 0 ? '' : `
+                    <details class="fold diff-unchanged">
+                        <summary>${plural(unchanged.length, 'unchanged column')}</summary>
+                        <div>${unchanged.map(renderLine).join('')}</div>
+                    </details>`;
 
                 const notesHtml = tableDiff.notes.map(function(note) {
                     return '<div class="diff-note">' + escapeHtml(note) + '</div>';
                 }).join('');
 
-                const summaryPills = [];
-                if (tableDiff.counts.added > 0) {
-                    summaryPills.push('<span class="diff-mini-pill added">+' + tableDiff.counts.added + ' cols</span>');
-                }
-                if (tableDiff.counts.removed > 0) {
-                    summaryPills.push('<span class="diff-mini-pill removed">-' + tableDiff.counts.removed + ' cols</span>');
-                }
-                if (tableDiff.counts.modified > 0) {
-                    summaryPills.push('<span class="diff-mini-pill modified">~' + tableDiff.counts.modified + ' cols</span>');
-                }
-
                 return `
                     <section class="diff-table-section stagger-item" data-table-name="${escapeHtml(tableDiff.name)}" style="animation-delay: ${index * 0.05}s">
                         <div class="diff-table-header">
-                            <span>${escapeHtml(tableDiff.name)}</span>
-                            <span class="status-tag ${tableDiff.status}">${tableDiff.status}</span>
+                            <span class="diff-dot ${tableDiff.status}" aria-hidden="true"></span>
+                            <span class="diff-table-name">${escapeHtml(tableDiff.name)}</span>
+                            <span class="diff-table-summary">${SchemaDiffModule.describeTable(tableDiff)}</span>
+                            <span class="diff-actions">
                             <button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Focus table history" onclick="window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableDiff.name)}', '${escapeJs(String(document.getElementById('diff-to').value))}')">History</button>
                             <button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Open related schema file" onclick="window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableDiff.name)}'}))">Open SQL</button>
-                            <div class="diff-table-pills">${summaryPills.join('')}</div>
+                            </span>
                         </div>
                         <div class="diff-table-body">
                             ${notesHtml}
                             ${linesHtml}
+                            ${unchangedHtml}
                         </div>
                     </section>
                 `;
             }).join('');
+        },
+
+        // What happened to the table, in words: the dot beside it carries the same as a colour.
+        describeTable: function(tableDiff) {
+            const counts = tableDiff.counts;
+            if (tableDiff.status === 'new') return 'New table, ' + plural(counts.added, 'column');
+            if (tableDiff.status === 'dropped') return 'Dropped table, ' + plural(counts.removed, 'column');
+            const parts = [['added', counts.added], ['removed', counts.removed], ['changed', counts.modified]]
+                .filter(function(part) { return part[1] > 0; });
+            if (parts.length === 0) return 'Keys changed';
+            return parts.map(function(part, index) {
+                return (index === 0 ? plural(part[1], 'column') : part[1]) + ' ' + part[0];
+            }).join(', ');
         },
 
         renderColumnLine: function(column, tableName) {
@@ -349,7 +360,7 @@
             const changeMeta = column.changeDetails.map(function(change) {
                 return '<span class="diff-change-chip">' +
                     escapeHtml(change.label) + ': ' +
-                    escapeHtml(change.from) + ' -> ' +
+                    escapeHtml(change.from) + ' \u2192 ' +
                     escapeHtml(change.to) +
                     '</span>';
             }).join('');
@@ -358,8 +369,9 @@
                 <div class="diff-line ${lineClass}" data-column-name="${escapeHtml(column.name)}">
                     <span class="diff-prefix">${prefix}</span>
                     <div class="diff-line-content">
-                        <div class="diff-line-main">${main}<button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableName)}', '${escapeJs(String(document.getElementById('diff-to').value))}', '${escapeJs(column.name)}')">Lineage</button><button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableName)}',columnName:'${escapeJs(column.name)}'}))">SQL</button></div>
+                        <div class="diff-line-main">${main}</div>
                         ${changeMeta ? `<div class="diff-line-meta">${changeMeta}</div>` : ''}
+                        <span class="diff-actions"><button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(tableName)}', '${escapeJs(String(document.getElementById('diff-to').value))}', '${escapeJs(column.name)}')">Lineage</button><button type="button" class="btn btn-accent btn-xs diff-source-btn" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableName)}',columnName:'${escapeJs(column.name)}'}))">SQL</button></span>
                     </div>
                 </div>
             `;

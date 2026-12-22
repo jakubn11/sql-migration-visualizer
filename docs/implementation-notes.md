@@ -70,7 +70,7 @@ Moved here word for word from AGENTS.md (2026-11-28).
 
 `NO_MIGRATIONS`, `VERSION_GAP`, `DUPLICATE_VERSION`, `EMPTY_MIGRATION`, `ALTER_TABLE_TARGET_MISSING`, `TRANSACTION_STATEMENT`, `DROP_TABLE_STATEMENT`, `FOREIGN_KEY_TARGET_MISSING`
 
-`VERSION_GAP` only compares neighbouring single-part versions and skips a pair of timestamp-like ones, so Flyway's dotted and timestamp schemes aren't flagged; a small version followed by a timestamp still is (as "Large version gap", enumerating at most `MAX_GAP_ENUMERATION` missing versions).
+`VERSION_GAP` is a warning (Flyway and most tools run migrations with skipped numbers); it only compares neighbouring single-part versions and skips a pair of timestamp-like ones, so Flyway's dotted and timestamp schemes aren't flagged; a small version followed by a timestamp still is (as "Large version gap", enumerating at most `MAX_GAP_ENUMERATION` missing versions).
 
 `ALTER_TABLE_TARGET_MISSING` checks against the previous version's tables plus any the same migration created (or renamed to) in an earlier statement, and skips `ALTER TABLE IF EXISTS`. `ALTER_TABLE_TARGET_MISSING` and `DROP_TABLE_STATEMENT` resolve their target using the same qualified-identifier pattern as `SqlParser`, matched case-insensitively — a bare `(\w+)` stops at the dot and reports the schema of `public.users` as a missing table. `TRANSACTION_STATEMENT` fires at most once per file, and is suppressed entirely when the migration contains a `PRAGMA foreign_keys` guard, since that is the SQLite rebuild `MigrationGenerator` emits itself.
 
@@ -83,7 +83,6 @@ Moved here word for word from AGENTS.md (2026-11-28).
 | Field | Type | Default |
 |-------|------|---------|
 | `showBaselineInTimeline` | Boolean | true |
-| `autoExpandTableCards` | Boolean | true |
 | `defaultTab` | String | `"timeline"` |
 | `preferredSqlDialect` | String | `"generic"` |
 | `erShowGrid` | Boolean | true |
