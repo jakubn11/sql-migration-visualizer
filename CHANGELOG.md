@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-22
+
 ### Changed
 - **One look across every panel and dialog.** Titles share one size and colour, labels are sentence case, notice cards share their corners and padding, form fields and the Diff pickers look like search, every × is the same icon button, **+** is solid accent like the other primary buttons, and fields use the UI font. In table details the types reach the card's edge and **History**, **Open SQL** and **Lineage** float over the row on hover; a long table name is shortened, with the full name on hover. Small text (History meta, column counts, not null, file links) is 11px instead of 10px.
 - **One diagram; panels open and close over it.** There is no **Diagram** tab any more: **Timeline**, **Diff** and **Problems** in the dock open their panel over the diagram, and a ×, Esc or the same dock button again closes it, leaving the diagram on its own with zoom in the dock. **Default tab on open** calls that **Diagram only**.
