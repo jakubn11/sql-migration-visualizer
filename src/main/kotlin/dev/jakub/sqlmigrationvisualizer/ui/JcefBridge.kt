@@ -557,8 +557,8 @@ class JcefBridge(
             "  var name = root.style[i]; if (name.indexOf('--') === 0) root.style.removeProperty(name); " +
             "} " +
             setProperties +
-            "if (window.ERDiagramModule && window.ERDiagramModule.getThemeColors) { " +
-            "  window.ERDiagramModule.colors = window.ERDiagramModule.getThemeColors(); " +
+            "if (window.ERDiagramModule && window.ERDiagramModule.applyTheme) { " +
+            "  window.ERDiagramModule.applyTheme(); " +
             "} " +
             "})();",
             "bridge://theme"

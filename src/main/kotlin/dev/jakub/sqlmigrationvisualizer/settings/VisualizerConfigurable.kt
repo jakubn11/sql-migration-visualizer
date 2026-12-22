@@ -27,9 +27,9 @@ class VisualizerConfigurable(private val project: Project) : Configurable {
     private val settings = VisualizerSettings.getInstance(project)
     private val defaultTabOptions = listOf(
         DefaultTabOption("timeline", "Timeline"),
-        DefaultTabOption("diff", "Schema Diff"),
-        DefaultTabOption("er-diagram", "ER Diagram"),
-        DefaultTabOption("validation", "Validation")
+        DefaultTabOption("diff", "Diff"),
+        DefaultTabOption("er-diagram", "Diagram only"),
+        DefaultTabOption("validation", "Problems")
     )
     private val dialectOptions = SqlDialect.entries
     private lateinit var panel: DialogPanel

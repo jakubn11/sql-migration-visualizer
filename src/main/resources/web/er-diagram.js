@@ -8,6 +8,19 @@
 (function() {
     'use strict';
 
+    // Text cut with an ellipsis to fit maxWidth in the context's current font.
+    function fitText(ctx, text, maxWidth) {
+        const value = String(text == null ? '' : text);
+        if (ctx.measureText(value).width <= maxWidth) return value;
+        let low = 0;
+        let high = value.length;
+        while (low < high) {
+            const mid = Math.ceil((low + high) / 2);
+            if (ctx.measureText(value.slice(0, mid) + '\u2026').width <= maxWidth) low = mid; else high = mid - 1;
+        }
+        return low > 0 ? value.slice(0, low) + '\u2026' : '\u2026';
+    }
+
     const ERDiagramModule = {
         MIN_ZOOM: 0.3,
         MAX_ZOOM: 3,
@@ -20,6 +33,7 @@
         relationships: [],
         pan: { x: 0, y: 0 },
         zoom: 1,
+        viewTouched: false,
         panning: false,
         panStart: { x: 0, y: 0 },
         hoveredTable: null,
@@ -28,6 +42,10 @@
         tablePositionsByVersion: {},
         currentVersion: null,
         resizeHandler: null,
+        // The part of the canvas the floating panels cover; Fit and focus centre on the rest.
+        insets: { left: 0, right: 0, top: 0, bottom: 0 },
+        // Tables the shown version added or changed, outlined in the diagram.
+        changeMarks: {},
 
         // Design tokens (read dynamically from CSS)
         colors: {},
@@ -49,6 +67,8 @@
                 pk: g('--color-warning') || '#E8A838',
                 fk: g('--accent-secondary') || '#6C5CE7',
                 fkLine: g('--accent-secondary') || '#6C5CE7',
+                added: g('--color-success') || '#5FB865',
+                modified: g('--color-warning') || '#E8A838',
                 fkLineHover: document.documentElement.getAttribute('data-theme') === 'light'
                     ? '#7C3AED' : '#C4B5FD',
                 shadow: 'rgba(0,0,0,0.3)',
@@ -71,6 +91,12 @@
             const versionNum = String(schema.version);
             this.currentVersion = versionNum;
             this.focusedTable = state.ui && state.ui.erFocusTable ? state.ui.erFocusTable : null;
+            this.changeMarks = {};
+            const changes = schema.changesSummary;
+            if (changes && schema.migrationFile) {
+                (changes.tablesModified || []).forEach(name => { this.changeMarks[name] = 'modified'; });
+                (changes.tablesAdded || []).forEach(name => { this.changeMarks[name] = 'added'; });
+            }
 
             // Setup canvas
             this.colors = this.getThemeColors();
@@ -89,6 +115,12 @@
             } else {
                 this.draw();
             }
+        },
+
+        // Re-read the theme's colours and repaint, for a theme switch in the IDE.
+        applyTheme: function() {
+            this.colors = this.getThemeColors();
+            if (this.ctx && this.tables.length > 0) this.draw();
         },
 
         resizeCanvas: function() {
@@ -112,6 +144,33 @@
             this.canvasHeight = cssHeight;
         },
 
+        setInsets: function(insets) {
+            const next = {
+                left: Math.max(0, Math.round(insets.left || 0)),
+                right: Math.max(0, Math.round(insets.right || 0)),
+                top: Math.max(0, Math.round(insets.top || 0)),
+                bottom: Math.max(0, Math.round(insets.bottom || 0))
+            };
+            const changed = ['left', 'right', 'top', 'bottom'].some(k => next[k] !== this.insets[k]);
+            this.insets = next;
+            if (changed && this.ctx && this.tables.length > 0) {
+                this.resizeCanvas();
+                if (this.viewTouched) this.draw(); else this.fitToView();
+            }
+        },
+
+        // The open part of the stage, in canvas pixels. Panels that would leave it too
+        // small to show anything are ignored.
+        viewport: function() {
+            let left = this.insets.left;
+            let right = this.insets.right;
+            if (this.canvasWidth - left - right < 240) { left = 0; right = 0; }
+            let top = this.insets.top;
+            let bottom = this.insets.bottom;
+            if (this.canvasHeight - top - bottom < 160) { top = 0; bottom = 0; }
+            return { x: left, y: top, width: this.canvasWidth - left - right, height: this.canvasHeight - top - bottom };
+        },
+
         clampZoom: function(zoom) {
             return Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, zoom));
         },
@@ -130,6 +189,7 @@
                 return;
             }
 
+            this.viewTouched = true;
             this.pan.x = anchorX - (anchorX - this.pan.x) * (clampedZoom / this.zoom);
             this.pan.y = anchorY - (anchorY - this.pan.y) * (clampedZoom / this.zoom);
             this.zoom = clampedZoom;
@@ -162,6 +222,7 @@
 
             canvas.onmousemove = function(e) {
                 if (self.panning) {
+                    self.viewTouched = true;
                     self.pan.x = e.clientX - self.panStart.x;
                     self.pan.y = e.clientY - self.panStart.y;
                     self.draw();
@@ -203,6 +264,7 @@
 
             // Fit to view button
             document.getElementById('btn-er-reset').onclick = function() {
+                self.viewTouched = false;
                 self.fitToView();
             };
 
@@ -279,10 +341,9 @@
                 });
             });
 
-            // Pan/zoom aren't persisted, so always center the viewport on the
-            // tables — otherwise after a fresh load the initial pan = {0, 0}
-            // leaves stored table layouts visible only in the top-left corner.
-            this.fitToView();
+            // Centre the tables until the user pans or zooms; after that a refresh or
+            // another migration keeps their view, and Fit hands it back.
+            if (!this.viewTouched) this.fitToView();
         },
 
         findRelationships: function(schema) {
@@ -312,12 +373,13 @@
             const contentWidth = maxX - minX + 80;
             const contentHeight = maxY - minY + 80;
 
-            const scaleX = this.canvasWidth / contentWidth;
-            const scaleY = this.canvasHeight / contentHeight;
-            this.zoom = this.clampZoom(Math.min(scaleX, scaleY, 1.5));
+            const view = this.viewport();
+            const scaleX = view.width / contentWidth;
+            const scaleY = view.height / contentHeight;
+            this.zoom = this.clampZoom(Math.min(scaleX, scaleY, 1.2));
 
-            this.pan.x = (this.canvasWidth - contentWidth * this.zoom) / 2 - minX * this.zoom + 40 * this.zoom;
-            this.pan.y = (this.canvasHeight - contentHeight * this.zoom) / 2 - minY * this.zoom + 40 * this.zoom;
+            this.pan.x = view.x + (view.width - contentWidth * this.zoom) / 2 - minX * this.zoom + 40 * this.zoom;
+            this.pan.y = view.y + (view.height - contentHeight * this.zoom) / 2 - minY * this.zoom + 40 * this.zoom;
 
             this.updateZoomDisplay();
             this.draw();
@@ -330,9 +392,10 @@
                 return;
             }
 
+            const view = this.viewport();
             this.zoom = this.clampZoom(Math.max(this.zoom, 1));
-            this.pan.x = this.canvasWidth / 2 - (target.x + target.width / 2) * this.zoom;
-            this.pan.y = this.canvasHeight / 2 - (target.y + target.height / 2) * this.zoom;
+            this.pan.x = view.x + view.width / 2 - (target.x + target.width / 2) * this.zoom;
+            this.pan.y = view.y + view.height / 2 - (target.y + target.height / 2) * this.zoom;
             this.updateZoomDisplay();
             this.draw();
         },
@@ -427,7 +490,7 @@
             const y = table.y;
             const w = table.width;
             const h = table.height;
-            const r = 6;
+            const r = 10;
 
             // Shadow
             if (isHovered) {
@@ -495,33 +558,58 @@
             ctx.lineTo(x, y + r);
             ctx.arcTo(x, y, x + r, y, r);
             ctx.closePath();
-            ctx.strokeStyle = isHovered ? c.cardBorderHover : (isRelated && activeTable ? c.fkLineHover : c.cardBorder);
-            ctx.lineWidth = isHovered ? 2 : 1;
+            const mark = this.changeMarks[table.name];
+            const markColor = mark === 'added' ? c.added : mark === 'modified' ? c.modified : null;
+            ctx.strokeStyle = isHovered ? c.cardBorderHover
+                : (isRelated && activeTable ? c.fkLineHover : (markColor || c.cardBorder));
+            ctx.lineWidth = isHovered || markColor ? 2 : 1;
             ctx.stroke();
+
+            let tagWidth = 0;
+            if (markColor) {
+                const tag = mark === 'added' ? 'new' : 'changed';
+                ctx.font = '600 10px Inter, sans-serif';
+                ctx.fillStyle = markColor;
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(tag, x + w - 10, y + table.headerHeight / 2);
+                tagWidth = ctx.measureText(tag).width + 8;
+                ctx.textAlign = 'left';
+            }
 
             // Table name
             ctx.font = 'bold 12px Inter, sans-serif';
             ctx.fillStyle = isHovered ? c.accent : c.text;
             ctx.textBaseline = 'middle';
-            ctx.fillText(table.name, x + 10, y + table.headerHeight / 2);
+            ctx.fillText(fitText(ctx, table.name, w - 20 - tagWidth), x + 10, y + table.headerHeight / 2);
 
             // Columns
             for (let i = 0; i < table.columns.length; i++) {
                 const col = table.columns[i];
                 const cy = y + table.headerHeight + table.bodyPaddingY + i * table.rowHeight + table.rowHeight / 2;
 
-                // Column name
+                // When a row is too long, the type keeps at least 45% of it and the name and its badges the rest.
+                var isPk = col.isPrimaryKey || (table.primaryKey && table.primaryKey.includes(col.name));
+                const isFk = table.foreignKeys.some(fk => fk.columns.includes(col.name));
+                const inner = w - 20;
+                ctx.font = 'bold 8px Inter, sans-serif';
+                const badgesWidth = (isPk ? ctx.measureText('PK').width + 6 : 0) + (isFk ? ctx.measureText('FK').width + 6 : 0);
                 ctx.font = '11px "JetBrains Mono", monospace';
+                const nameFullWidth = ctx.measureText(col.name).width;
+                const typeText = fitText(ctx, col.type, Math.max(inner * 0.45, inner - nameFullWidth - badgesWidth - 16));
+                const typeWidth = ctx.measureText(typeText).width;
+                const nameText = fitText(ctx, col.name, Math.max(24, inner - typeWidth - badgesWidth - 16));
+
+                // Column name
                 ctx.fillStyle = c.text;
                 ctx.textAlign = 'left';
-                ctx.fillText(col.name, x + 10, cy);
+                ctx.fillText(nameText, x + 10, cy);
 
                 // Measure column name width for badge positioning
-                var colNameWidth = ctx.measureText(col.name).width;
+                var colNameWidth = ctx.measureText(nameText).width;
                 var badgeX = x + 10 + colNameWidth + 8;
 
                 // PK indicator
-                var isPk = col.isPrimaryKey || (table.primaryKey && table.primaryKey.includes(col.name));
                 if (isPk) {
                     ctx.font = 'bold 8px Inter, sans-serif';
                     ctx.fillStyle = c.pk;
@@ -531,7 +619,6 @@
                 }
 
                 // FK indicator
-                const isFk = table.foreignKeys.some(fk => fk.columns.includes(col.name));
                 if (isFk) {
                     ctx.font = 'bold 8px Inter, sans-serif';
                     ctx.fillStyle = c.fk;
@@ -543,7 +630,7 @@
                 ctx.font = '11px "JetBrains Mono", monospace';
                 ctx.fillStyle = c.type;
                 ctx.textAlign = 'right';
-                ctx.fillText(col.type, x + w - 10, cy);
+                ctx.fillText(typeText, x + w - 10, cy);
 
                 ctx.textAlign = 'left';
             }

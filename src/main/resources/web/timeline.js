@@ -1,13 +1,12 @@
 /**
  * SQL Migration Visualizer — Timeline Module
  *
- * Renders an interactive horizontal timeline showing each schema version
- * with animated connectors and click-to-select.
+ * Renders the History list (newest first, risk and problems marked, keyboard
+ * and range selection) and the selected migration's detail.
  */
 (function() {
     'use strict';
 
-    const MAX_CONNECTOR_STAGGER_STEPS = 12;
     const MAX_RISK_ITEMS = 3;
 
     // A version's own risk; the baseline and old payloads have none and read as LOW.
@@ -22,125 +21,243 @@
         return risk && risk.headline ? label + ': ' + risk.headline : label;
     }
 
+    // A composite key lives only in table.primaryKey; its columns don't carry isPrimaryKey.
+    function isPrimaryKeyColumn(table, col) {
+        if (col.isPrimaryKey) return true;
+        return !!(table && table.primaryKey && table.primaryKey.indexOf(col.name) !== -1);
+    }
+
+    function getDisplayVersions(state) {
+        const versions = state.schemaVersions || [];
+        const showBaseline = !state.settings || state.settings.showBaselineInTimeline !== false;
+        return showBaseline ? versions : versions.filter(function(v) { return v.migrationFile != null; });
+    }
+
+    // The migration's own name, without the version prefix and extension; the version is shown next to it.
+    function displayName(version) {
+        if (!version.migrationFile) return 'Baseline schema';
+        const fileName = version.migrationFile.fileName || '';
+        const baseName = fileName.replace(/\.[^.]+$/, '');
+        const stripped = baseName.replace(/^(?:[A-Za-z]?\d+(?:[._]\d+)*__|[A-Za-z]?\d+(?:[._]\d+)*[_-])/, '');
+        return stripped || baseName;
+    }
+
+    function versionLabel(version) {
+        const versionStr = String(version.version);
+        if (!version.migrationFile) return 'baseline';
+        if (window.MigrationVersions && window.MigrationVersions.isTimestampLike(versionStr)) {
+            return versionStr.slice(0, 4) + '-' + versionStr.slice(4, 6) + '-' + versionStr.slice(6, 8) + ' ' + versionStr.slice(8, 10) + ':' + versionStr.slice(10, 12);
+        }
+        return 'V' + versionStr;
+    }
+
+    function changeSummaryText(version) {
+        const c = version.changesSummary;
+        if (!c) return '';
+        const plural = function(n, noun) { return n + ' ' + noun + (n === 1 ? '' : 's'); };
+        const bits = [];
+        if (c.tablesAdded && c.tablesAdded.length) bits.push('+' + plural(c.tablesAdded.length, 'table'));
+        if (c.tablesRemoved && c.tablesRemoved.length) bits.push('\u2212' + plural(c.tablesRemoved.length, 'table'));
+        let columnsAdded = 0;
+        Object.keys(c.columnsAdded || {}).forEach(function(t) {
+            if (!(c.tablesAdded || []).includes(t)) columnsAdded += c.columnsAdded[t].length;
+        });
+        let columnsRemoved = 0;
+        Object.keys(c.columnsRemoved || {}).forEach(function(t) { columnsRemoved += c.columnsRemoved[t].length; });
+        if (columnsAdded) bits.push('+' + plural(columnsAdded, 'col'));
+        if (columnsRemoved) bits.push('\u2212' + plural(columnsRemoved, 'col'));
+        if (bits.length === 0 && c.tablesModified && c.tablesModified.length) bits.push('~' + plural(c.tablesModified.length, 'table'));
+        if (bits.length === 0 && c.unmodeledStatements && c.unmodeledStatements.length) bits.push(plural(c.unmodeledStatements.length, 'other statement'));
+        return bits.join(' ');
+    }
+
+    function collectIssuesByVersion(validationResult) {
+        const byVersion = {};
+        const issues = validationResult && Array.isArray(validationResult.issues) ? validationResult.issues : [];
+        issues.forEach(function(issue) {
+            if (issue.version == null) return;
+            const key = String(issue.version);
+            const severity = String(issue.severity || '').toUpperCase() === 'ERROR' ? 'error' : 'warning';
+            const entry = byVersion[key] || { severity: 'warning', count: 0, title: '' };
+            entry.count += 1;
+            if (severity === 'error') entry.severity = 'error';
+            entry.title = entry.count === 1 ? (issue.message || 'Problem') : entry.count + ' problems';
+            byVersion[key] = entry;
+        });
+        return byVersion;
+    }
+
+    function versionBefore(state, version) {
+        const versions = state.schemaVersions || [];
+        for (let i = 0; i < versions.length; i++) {
+            if (window.MigrationVersions.equals(versions[i].version, version.version)) {
+                return i > 0 ? versions[i - 1].version : versions[i].version;
+            }
+        }
+        return version.version;
+    }
+
+    function currentDiffRange(state) {
+        const fromSelect = document.getElementById('diff-from');
+        const toSelect = document.getElementById('diff-to');
+        if (!fromSelect || !toSelect || !fromSelect.value || !toSelect.value) return null;
+        return { from: fromSelect.value, to: toSelect.value };
+    }
+
+    function isInRange(version, range) {
+        const mv = window.MigrationVersions;
+        let lo = range.from;
+        let hi = range.to;
+        if (mv.compare(lo, hi) > 0) { const t = lo; lo = hi; hi = t; }
+        return mv.compare(version.version, lo) > 0 && mv.compare(version.version, hi) <= 0;
+    }
+
     const TimelineModule = {
+        displayName: displayName,
+        versionLabel: versionLabel,
+
         render: function(state) {
             const versions = state.schemaVersions;
             const track = document.getElementById('timeline-track');
             const empty = document.getElementById('timeline-empty');
             const detail = document.getElementById('schema-detail');
-            const timelineContainer = document.getElementById('timeline-container');
-            const timelinePanel = document.getElementById('panel-timeline');
-            const preview = document.getElementById('timeline-hover-preview');
+            const appRoot = document.getElementById('app');
+            const filterEmpty = document.getElementById('history-filter-empty');
             const migrationVersions = versions ? versions.filter(function(v) { return v.migrationFile != null; }) : [];
+            const displayVersions = getDisplayVersions(state);
 
-            if (!versions || versions.length === 0 || migrationVersions.length === 0) {
-                timelineContainer.classList.add('is-empty');
-                timelinePanel.classList.add('is-empty');
+            this.hidePreview(document.getElementById('timeline-hover-preview'));
+
+            if (!versions || versions.length === 0 || migrationVersions.length === 0 || displayVersions.length === 0) {
+                appRoot.classList.add('is-empty');
                 track.style.display = 'none';
-                preview.style.display = 'none';
+                track.innerHTML = '';
+                if (filterEmpty) filterEmpty.hidden = true;
                 empty.style.display = 'flex';
                 detail.style.display = 'none';
                 return;
             }
 
-            var showBaseline = !state.settings || state.settings.showBaselineInTimeline !== false;
-            var displayVersions = showBaseline ? versions : versions.filter(function(v) { return v.migrationFile != null; });
-
-            if (displayVersions.length === 0) {
-                timelineContainer.classList.add('is-empty');
-                timelinePanel.classList.add('is-empty');
-                track.style.display = 'none';
-                preview.style.display = 'none';
-                empty.style.display = 'flex';
-                detail.style.display = 'none';
-                return;
-            }
-
-            timelineContainer.classList.remove('is-empty');
-            timelinePanel.classList.remove('is-empty');
+            appRoot.classList.remove('is-empty');
             empty.style.display = 'none';
             track.style.display = 'flex';
-            preview.style.display = 'none';
-            preview.innerHTML = '';
-            detail.style.display = 'block';
+            detail.style.display = 'flex';
 
             if (state.selectedVersion < 0 || state.selectedVersion >= displayVersions.length) {
                 state.selectedVersion = displayVersions.length - 1;
             }
 
-            // Clicking a node re-renders the track; only connectors that weren't on screen
-            // before animate in, so selecting a version doesn't replay the whole sweep.
-            const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-            const drawnConnectors = this.drawnConnectorCount || 0;
-            let migrationOrdinal = 0;
+            const filter = state.ui && state.ui.historyFilter ? state.ui.historyFilter : 'all';
+            const issuesByVersion = collectIssuesByVersion(state.validationResult);
+            const range = state.activeTab === 'diff' ? currentDiffRange(state) : null;
+            const self = this;
 
             track.innerHTML = '';
-            displayVersions.forEach((version, index) => {
-                const node = document.createElement('div');
+            track.setAttribute('aria-multiselectable', range ? 'true' : 'false');
+            let shown = 0;
+            for (let index = displayVersions.length - 1; index >= 0; index--) {
+                const version = displayVersions[index];
                 const riskLevel = riskLevelOf(version);
-                node.className = 'timeline-node' + (index === state.selectedVersion ? ' selected' : '') +
-                    (riskLevel !== 'LOW' ? ' risk-' + riskLevel.toLowerCase() : '');
-                node.dataset.index = index;
+                const issues = issuesByVersion[String(version.version)] || null;
+                if (filter === 'risky' && riskLevel === 'LOW') continue;
+                if (filter === 'issues' && !issues) continue;
+                shown += 1;
 
-                let dotClass = 'timeline-dot';
-                const changes = version.changesSummary;
-                if (changes) {
-                    if (changes.tablesAdded.length > 0) dotClass += ' has-additions';
-                    else if (changes.tablesRemoved.length > 0) dotClass += ' has-removals';
-                    else if (changes.tablesModified.length > 0) dotClass += ' has-modifications';
-                }
-                const versionStr = String(version.version);
-                if (version.migrationFile) migrationOrdinal += 1;
+                const inRange = range ? isInRange(version, range) : false;
+                const selected = range ? inRange : index === state.selectedVersion;
+                const row = document.createElement('li');
+                row.className = 'history-row risk-' + riskLevel.toLowerCase() +
+                    (selected ? ' selected' : '') +
+                    (index === state.selectedVersion ? ' current' : '');
+                row.id = 'history-row-' + index;
+                row.dataset.index = index;
+                row.setAttribute('role', 'option');
+                row.setAttribute('aria-selected', selected ? 'true' : 'false');
 
-                // A timestamp's last digits (…3045) tell neighbouring dots apart no better than
-                // its first ones, so a timestamp version shows its place in the history instead.
-                // Other long versions are truncated. Either way the full version is in the
-                // label below and in the title tooltip.
-                const isTimestamp = version.migrationFile && window.MigrationVersions &&
-                    window.MigrationVersions.isTimestampLike(versionStr);
-                const dotText = isTimestamp
-                    ? '#' + migrationOrdinal
-                    : (versionStr.length > 4 ? '…' + versionStr.slice(-4) : versionStr);
-                if (dotText.length >= 5) dotClass += ' is-version-long';
-                else if (dotText.length === 4) dotClass += ' is-version-medium';
-
-                node.innerHTML = `
-                    <div class="${dotClass}" title="${isTimestamp ? 'Migration ' + migrationOrdinal + ', version ' : 'Version '}${escapeHtml(versionStr)}${riskLevel !== 'LOW' ? ' · ' + escapeHtml(riskTitle(version.risk)) : ''}">${escapeHtml(dotText)}</div>
-                    ${riskLevel !== 'LOW' ? `<span class="timeline-risk-flag" aria-label="${escapeHtml(riskTitle(version.risk))}">!</span>` : ''}
-                    <div class="timeline-label">
-                        <div class="timeline-version">${version.migrationFile ? escapeHtml(version.migrationFile.fileName) : 'Baseline'}</div>
-                    </div>
+                const issueMark = issues
+                    ? `<span class="history-issue history-issue-${issues.severity}" title="${escapeHtml(issues.title)}" aria-label="${escapeHtml(issues.title)}">${issues.severity === 'error' ? '\u2715' : '!'}</span>`
+                    : '';
+                row.title = (version.migrationFile ? version.migrationFile.fileName : 'Baseline') +
+                    (riskLevel !== 'LOW' ? ' \u00b7 ' + riskTitle(version.risk) : '');
+                row.innerHTML = `
+                    <span class="history-dot" aria-hidden="true"></span>
+                    <span class="history-copy">
+                        <span class="history-name">${escapeHtml(displayName(version))}</span>
+                        <span class="history-meta">${escapeHtml(versionLabel(version))}${changeSummaryText(version) ? ' \u00b7 ' + escapeHtml(changeSummaryText(version)) : ''}</span>
+                    </span>
+                    ${riskLevel !== 'LOW' ? `<span class="visually-hidden">${escapeHtml(riskTitle(version.risk))}</span>` : ''}
+                    ${issueMark}
                 `;
-
-                node.addEventListener('click', () => {
-                    state.selectedVersion = index;
-                    this.render(state);
+                row.addEventListener('click', function(event) {
+                    self.select(state, index, event.shiftKey);
                 });
-                track.appendChild(node);
-
-                if (index < displayVersions.length - 1) {
-                    const connector = document.createElement('div');
-                    connector.className = 'timeline-connector';
-                    track.appendChild(connector);
-
-                    if (reduceMotion || index < drawnConnectors) {
-                        connector.classList.add('animated');
-                    } else {
-                        const step = Math.min(index - drawnConnectors, MAX_CONNECTOR_STAGGER_STEPS);
-                        setTimeout(() => {
-                            connector.classList.add('animated');
-                        }, 100 + step * 80);
-                    }
-                }
-            });
-            this.drawnConnectorCount = Math.max(drawnConnectors, displayVersions.length - 1);
+                track.appendChild(row);
+            }
+            if (filterEmpty) filterEmpty.hidden = shown > 0;
+            track.setAttribute('aria-activedescendant', 'history-row-' + state.selectedVersion);
+            this.bindKeyboard(state);
 
             this.renderDetail(displayVersions[state.selectedVersion], state);
 
-            const selectedNode = track.querySelector('.timeline-node.selected');
-            if (selectedNode) {
-                selectedNode.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', inline: 'center', block: 'nearest' });
+            const current = track.querySelector('.history-row.current');
+            if (current && current.scrollIntoViewIfNeeded) {
+                current.scrollIntoViewIfNeeded(false);
+            } else if (current) {
+                current.scrollIntoView({ block: 'nearest' });
             }
+        },
+
+        // A plain click picks one migration. In the diff view it also starts a range there;
+        // Shift extends the range from that anchor, and from the timeline it opens the diff.
+        select: function(state, index, extend) {
+            const displayVersions = getDisplayVersions(state);
+            if (index < 0 || index >= displayVersions.length) return;
+            const ui = state.ui || (state.ui = {});
+            ui.erFocusTable = null;
+            ui.timelineFocus = null;
+            if (extend) {
+                const anchor = typeof ui.historyAnchor === 'number' ? ui.historyAnchor : state.selectedVersion;
+                state.selectedVersion = index;
+                const lo = Math.min(anchor, index);
+                const hi = Math.max(anchor, index);
+                if (window.AppActions && window.AppActions.showRange) {
+                    window.AppActions.showRange(versionBefore(state, displayVersions[lo]), displayVersions[hi].version);
+                }
+                return;
+            }
+            ui.historyAnchor = index;
+            state.selectedVersion = index;
+            if (state.activeTab === 'diff' && window.AppActions && window.AppActions.showRange) {
+                window.AppActions.showRange(versionBefore(state, displayVersions[index]), displayVersions[index].version);
+                return;
+            }
+            if (window.AppActions && window.AppActions.selectionChanged) {
+                window.AppActions.selectionChanged();
+            } else {
+                this.render(state);
+            }
+        },
+
+        bindKeyboard: function(state) {
+            const track = document.getElementById('timeline-track');
+            if (!track || track.__keyboardBound) return;
+            track.__keyboardBound = true;
+            const self = this;
+            track.addEventListener('keydown', function(event) {
+                const rows = Array.prototype.slice.call(track.querySelectorAll('.history-row'));
+                if (rows.length === 0) return;
+                const currentRow = track.querySelector('.history-row.current') || rows[0];
+                let position = rows.indexOf(currentRow);
+                if (event.key === 'ArrowDown') position = Math.min(rows.length - 1, position + 1);
+                else if (event.key === 'ArrowUp') position = Math.max(0, position - 1);
+                else if (event.key === 'Home') position = 0;
+                else if (event.key === 'End') position = rows.length - 1;
+                else return;
+                event.preventDefault();
+                const liveState = window.AppHelpers ? window.AppHelpers.getState() : state;
+                self.select(liveState, Number(rows[position].dataset.index), event.shiftKey);
+                track.focus();
+            });
         },
 
         renderRisk: function(version) {
@@ -191,7 +308,8 @@
                 : false;
             let hasVisibleHistoryPanel = false;
 
-            title.textContent = version.migrationFile ? version.migrationFile.fileName : 'Baseline schema';
+            title.textContent = displayName(version);
+            title.title = version.migrationFile ? version.migrationFile.fileName : '';
             this.renderRisk(version);
 
             // A migration from an Additional directory outside the project is shown and opened,
@@ -246,6 +364,8 @@
             }
 
             const tables = version.tables;
+            const versionIndex = (state.schemaVersions || []).indexOf(version);
+            const previousVersion = versionIndex > 0 ? state.schemaVersions[versionIndex - 1] : null;
             const allTableNames = Object.keys(tables).sort();
             const changes = version.changesSummary;
             const changedTableNames = new Set([
@@ -262,23 +382,19 @@
 
             if (focusedTableName) {
                 tableNames = tableNames.filter(function(name) { return name === focusedTableName; });
-            } else if (window.AppHelpers && window.AppHelpers.getState().ui.timelineChangedOnly) {
-                tableNames = tableNames.filter(function(name) { return changedTableNames.has(name); });
             }
+            // The tables this migration touched come first; the rest of the schema folds away under them.
+            const foldUnchanged = !focusedTableName && changedTableNames.size > 0;
 
             if (subtitle) {
-                const subtitleBits = [
-                    'Version ' + version.version
-                ];
+                const subtitleBits = [versionLabel(version)];
                 if (changes && changes.totalStatements > 0) {
                     subtitleBits.push(changes.totalStatements + ' statement' + (changes.totalStatements !== 1 ? 's' : ''));
                 }
-                if (!focusedTableName && window.AppHelpers && window.AppHelpers.getState().ui.timelineChangedOnly) {
-                    subtitleBits.push('changed tables only');
-                } else if (!version.migrationFile) {
+                if (!version.migrationFile) {
                     subtitleBits.push('baseline snapshot');
                 }
-                subtitle.textContent = subtitleBits.join(' • ');
+                subtitle.textContent = subtitleBits.join(' \u00b7 ');
             }
 
             const unmodeledPanel = document.getElementById('unmodeled-statements');
@@ -288,7 +404,7 @@
                     unmodeledPanel.hidden = false;
                     unmodeledPanel.innerHTML = `
                         <div class="unmodeled-statements-title">${unmodeled.length} statement${unmodeled.length !== 1 ? 's' : ''} not shown in the tables below</div>
-                        <p class="unmodeled-statements-text">Indexes, views, types, triggers and similar objects aren't part of the table model. They are still in the Raw SQL.</p>
+                        <p class="unmodeled-statements-text">Indexes, views, types, triggers and similar objects aren't part of the table model. They are still in the migration SQL.</p>
                         <ul class="unmodeled-statements-list">
                             ${unmodeled.map(function(statement) { return '<li><code>' + escapeHtml(statement) + '</code></li>'; }).join('')}
                         </ul>
@@ -319,19 +435,14 @@
                     body.innerHTML = '';
                     return;
                 }
-                const showingOnlyChanged = !focusedTableName && window.AppHelpers && window.AppHelpers.getState().ui.timelineChangedOnly;
                 const emptyTitle = focusedTableName
                     ? 'Selected table is not in this version'
-                    : showingOnlyChanged
-                        ? 'No changed tables in this migration'
-                        : (version.migrationFile ? 'No tables in this migration snapshot' : 'Baseline schema is empty');
+                    : (version.migrationFile ? 'No tables in this migration snapshot' : 'Baseline schema is empty');
                 const emptyText = focusedTableName
                     ? 'Choose another version in the timeline to see when ' + escapeHtml(focusedTableName) + ' was added, changed, or removed.'
-                    : showingOnlyChanged
-                        ? 'This migration does not change any table definitions. Switch back to all tables to inspect the full schema snapshot.'
-                        : (version.migrationFile
-                            ? 'This version does not expose any tables yet. Add schema statements or open another version from the timeline above.'
-                            : 'Start by creating your first schema or migration file, then come back here to inspect the structure.');
+                    : (version.migrationFile
+                        ? 'This version does not expose any tables yet. Add schema statements or open another version from the timeline above.'
+                        : 'Start by creating your first schema or migration file, then come back here to inspect the structure.');
                 const emptyAction = focusedTableName
                     ? '<div class="empty-state-action"><button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.clearTableHistory()">Clear Focus</button></div>'
                     : '';
@@ -349,7 +460,7 @@
                     </div>
                 `;
             } else {
-                body.innerHTML = tableNames.map((name, i) => {
+                const renderCard = (name, i) => {
                     const table = tables[name];
                     let cardClass = 'table-card stagger-item';
                     let indicator = '';
@@ -359,11 +470,11 @@
                         if (changes.tablesAdded.includes(name)) {
                             cardClass += ' added';
                             indicator = '<span class="change-indicator added"></span>';
-                            statusLabel = '<span class="table-status-pill added">Added</span>';
+                            statusLabel = '<span class="visually-hidden">Added</span>';
                         } else if (changes.tablesModified.includes(name)) {
                             cardClass += ' modified';
                             indicator = '<span class="change-indicator modified"></span>';
-                            statusLabel = '<span class="table-status-pill modified">Modified</span>';
+                            statusLabel = '<span class="visually-hidden">Modified</span>';
                         }
                     }
 
@@ -380,8 +491,8 @@
                             colClass += ' focused';
                         }
 
-                        const pkBadge = col.isPrimaryKey ? '<span class="col-pk">PK</span>' : '';
-                        const nullBadge = !col.nullable ? '<span class="col-nullable">NOT NULL</span>' : '';
+                        const pkBadge = isPrimaryKeyColumn(table, col) ? '<span class="col-pk">PK</span>' : '';
+                        const nullBadge = !col.nullable ? '<span class="col-nullable" title="NOT NULL">not null</span>' : '';
 
                         let fkBadge = '';
                         for (const fk of table.foreignKeys) {
@@ -396,7 +507,7 @@
                                 <span class="col-name">${escapeHtml(col.name)}</span>
                                 ${pkBadge}${fkBadge}${nullBadge}
                                 <span class="col-type">${escapeHtml(col.type)}</span>
-                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
+                                <button type="button" class="btn btn-accent btn-xs card-action" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
                             </div>
                         `;
                     }).join('');
@@ -404,15 +515,16 @@
                     const removedColumns = changes && changes.removedColumnDefs && changes.removedColumnDefs[name]
                         ? changes.removedColumnDefs[name]
                         : [];
+                    const previousTable = previousVersion && previousVersion.tables ? previousVersion.tables[name] : null;
                     const removedColumnsHtml = removedColumns.map(col => {
-                        const pkBadge = col.isPrimaryKey ? '<span class="col-pk">PK</span>' : '';
-                        const nullBadge = !col.nullable ? '<span class="col-nullable">NOT NULL</span>' : '';
+                        const pkBadge = isPrimaryKeyColumn(previousTable, col) ? '<span class="col-pk">PK</span>' : '';
+                        const nullBadge = !col.nullable ? '<span class="col-nullable" title="NOT NULL">not null</span>' : '';
                         return `
                             <div class="column-row removed-col" data-column-name="${escapeHtml(col.name)}">
                                 <span class="col-name">${escapeHtml(col.name)}</span>
                                 ${pkBadge}${nullBadge}
                                 <span class="col-type">${escapeHtml(col.type)}</span>
-                                <button type="button" class="btn btn-accent btn-xs" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
+                                <button type="button" class="btn btn-accent btn-xs card-action" title="Focus column lineage" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}', '${escapeJs(col.name)}')">Lineage</button>
                             </div>
                         `;
                     }).join('');
@@ -421,12 +533,14 @@
                     return `
                         <div class="${cardClass}" data-table-name="${escapeHtml(name)}" style="animation-delay: ${i * 0.03}s">
                             <div class="table-card-header">
-                                <span class="table-name">${indicator}${escapeHtml(name)}</span>
+                                <span class="table-name" title="${escapeHtml(name)}">${indicator}<span class="table-name-text">${escapeHtml(name)}</span></span>
                                 <div class="table-card-meta">
                                     ${statusLabel}
                                     <span class="table-col-count">${table.columns.length} col${table.columns.length !== 1 ? 's' : ''}</span>
-                                    <button type="button" class="btn btn-accent btn-xs" title="Focus table history" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}')">History</button>
-                                    <button type="button" class="btn btn-accent btn-xs" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(name)}'}))">Open SQL</button>
+                                    <span class="card-actions">
+                                    <button type="button" class="btn btn-accent btn-xs card-action" title="Focus table history" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}')">History</button>
+                                    <button type="button" class="btn btn-accent btn-xs card-action" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(name)}'}))">Open SQL</button>
+                                    </span>
                                 </div>
                             </div>
                             <div class="table-card-body">
@@ -434,7 +548,19 @@
                             </div>
                         </div>
                     `;
-                }).join('');
+                };
+                if (foldUnchanged) {
+                    const changedNames = tableNames.filter(function(name) { return changedTableNames.has(name); });
+                    const otherNames = tableNames.filter(function(name) { return !changedTableNames.has(name); });
+                    const wasOpen = !!(body.querySelector('.unchanged-tables') && body.querySelector('.unchanged-tables').open);
+                    body.innerHTML = changedNames.map(renderCard).join('') + (otherNames.length > 0 ? `
+                        <details class="unchanged-tables"${wasOpen ? ' open' : ''}>
+                            <summary>${otherNames.length} unchanged table${otherNames.length !== 1 ? 's' : ''}</summary>
+                            <div class="unchanged-tables-body">${otherNames.map(renderCard).join('')}</div>
+                        </details>` : '');
+                } else {
+                    body.innerHTML = tableNames.map(renderCard).join('');
+                }
             }
 
             var rawSqlContainer = document.getElementById('raw-sql-section');
@@ -446,6 +572,10 @@
                     : escapeHtml(version.migrationFile.rawContent);
                 contentEl.innerHTML = '<pre class="sql-block">' + highlighted + '</pre>';
                 contentEl.classList.remove('expanded');
+                var rawSqlToggle = rawSqlContainer.querySelector('.raw-sql-toggle');
+                var rawSqlLabel = document.getElementById('raw-sql-label');
+                if (rawSqlToggle) rawSqlToggle.setAttribute('aria-expanded', 'false');
+                if (rawSqlLabel) rawSqlLabel.innerHTML = `${escapeHtml(version.migrationFile.fileName)}`;
             } else {
                 rawSqlContainer.style.display = 'none';
             }
@@ -538,6 +668,9 @@
 
             return `
                 <section class="table-history-card">
+                    <button type="button" class="icon-btn table-history-close" title="Close table history (Esc)" aria-label="Close table history" onclick="window.AppActions && window.AppActions.clearTableHistory()">
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg>
+                    </button>
                     <div class="table-history-header">
                         <div>
                             <div class="table-history-eyebrow">Table History</div>
@@ -547,7 +680,6 @@
                         <div class="table-history-header-actions">
                             ${focusMeta}
                             <button type="button" class="btn btn-ghost btn-sm" onclick="window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableName)}'}))">Open SQL</button>
-                            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.clearTableHistory()">Clear Focus</button>
                         </div>
                     </div>
                     <div class="table-history-list">${itemsHtml}</div>

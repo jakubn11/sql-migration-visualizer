@@ -13,6 +13,7 @@ class TimelineUiContractTest {
 
         assertContains(timelineJs, "clearTableHistory()")
         assertContains(timelineJs, "Clear Focus")
+        assertContains(timelineJs, "table-history-close")
         assertFalse(timelineJs.contains("state.ui.timelineFocus = null"))
     }
 
@@ -66,6 +67,17 @@ class TimelineUiContractTest {
             }.toList()
         }
         assertEquals(emptyList(), bare)
+    }
+
+    @Test
+    fun `the diagram is one stage that the dock's panels open over and close from`() {
+        val html = resourceText("/web/index.html")
+        val appJs = resourceText("/web/app.js")
+
+        assertFalse(html.contains("data-tab=\"er-diagram\""))
+        assertEquals(3, Regex("data-close-panel").findAll(html).count())
+        assertEquals(3, Regex("aria-pressed=").findAll(html.substringAfter("id=\"tab-bar\"").substringBefore("</div>")).count())
+        assertContains(appJs, "tabId === state.activeTab ? NO_PANEL : tabId")
     }
 
     private fun resourceText(path: String): String =

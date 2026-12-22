@@ -48,6 +48,42 @@
         ctx.restore();
     }
 
+    // A key is the table's primaryKey list when it has one; older payloads only flag columns.
+    function primaryKeyColumns(table) {
+        if (table.primaryKey && table.primaryKey.length > 0) return table.primaryKey.slice();
+        return table.columns.filter(function(col) { return col.isPrimaryKey; }).map(function(col) { return col.name; });
+    }
+
+    // Referenced tables come before the tables that point at them; ties stay alphabetical.
+    // A key that closes a cycle is marked deferred (table + '\0' + index) and added afterwards.
+    function orderTablesByForeignKeys(tables) {
+        var names = Object.keys(tables).sort();
+        var lookup = {};
+        names.forEach(function(name) { lookup[name.toLowerCase()] = name; });
+        var state = {};
+        var ordered = [];
+        var deferred = {};
+
+        function visit(name) {
+            state[name] = 'visiting';
+            var fks = tables[name].foreignKeys || [];
+            for (var k = 0; k < fks.length; k++) {
+                var target = lookup[String(fks[k].referencedTable || '').toLowerCase()];
+                if (!target || target === name) continue;
+                if (state[target] === 'visiting') {
+                    deferred[name + '\u0000' + k] = true;
+                } else if (!state[target]) {
+                    visit(target);
+                }
+            }
+            state[name] = 'done';
+            ordered.push(name);
+        }
+
+        names.forEach(function(name) { if (!state[name]) visit(name); });
+        return { names: ordered, deferred: deferred };
+    }
+
     window.ExportModule = {
 
         /**
@@ -129,31 +165,48 @@
             if (!version) return;
 
             var sql = '-- Schema at version ' + version.version + '\n\n';
-            var tableNames = Object.keys(version.tables).sort();
+            var order = orderTablesByForeignKeys(version.tables);
+            var deferred = [];
 
-            for (var i = 0; i < tableNames.length; i++) {
-                var name = tableNames[i];
+            for (var i = 0; i < order.names.length; i++) {
+                var name = order.names[i];
                 var table = version.tables[name];
+                var pk = primaryKeyColumns(table);
+                var inlinePk = pk.length === 1;
 
                 sql += 'CREATE TABLE ' + name + ' (\n';
                 var lines = [];
 
                 for (var j = 0; j < table.columns.length; j++) {
                     var col = table.columns[j];
+                    var isPk = pk.indexOf(col.name) !== -1;
                     var parts = '    ' + col.name + ' ' + col.type;
-                    if (col.isPrimaryKey) parts += ' PRIMARY KEY';
-                    if (!col.nullable && !col.isPrimaryKey) parts += ' NOT NULL';
+                    if (isPk && inlinePk) parts += ' PRIMARY KEY';
+                    if (!col.nullable && !(isPk && inlinePk)) parts += ' NOT NULL';
                     if (col.defaultValue) parts += ' DEFAULT ' + col.defaultValue;
                     lines.push(parts);
                 }
 
+                if (pk.length > 1) {
+                    lines.push('    PRIMARY KEY (' + pk.join(', ') + ')');
+                }
+
                 for (var k = 0; k < table.foreignKeys.length; k++) {
                     var fk = table.foreignKeys[k];
-                    lines.push('    FOREIGN KEY (' + fk.columns.join(', ') + ') REFERENCES ' + fk.referencedTable + '(' + fk.referencedColumns.join(', ') + ')');
+                    var fkSql = 'FOREIGN KEY (' + fk.columns.join(', ') + ') REFERENCES ' + fk.referencedTable + '(' + fk.referencedColumns.join(', ') + ')';
+                    if (order.deferred[name + '\u0000' + k]) {
+                        deferred.push('ALTER TABLE ' + name + ' ADD ' + fkSql + ';\n');
+                    } else {
+                        lines.push('    ' + fkSql);
+                    }
                 }
 
                 sql += lines.join(',\n');
                 sql += '\n);\n\n';
+            }
+
+            if (deferred.length > 0) {
+                sql += '-- Foreign keys between tables that reference each other\n' + deferred.join('') + '\n';
             }
 
             window.__bridge.saveFile(JSON.stringify({

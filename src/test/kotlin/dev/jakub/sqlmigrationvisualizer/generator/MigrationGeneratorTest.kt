@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MigrationGeneratorTest {
 
@@ -376,6 +377,103 @@ class MigrationGeneratorTest {
         assertFalse(mysql.contains("CONSTRAINT fk_users_org"))
         assertContains(postgres, "    CONSTRAINT fk_users_org FOREIGN KEY (org_id) REFERENCES orgs(id)")
     }
+
+    @Test
+    fun `creates referenced tables first and drops them last`() {
+        val tables = parsed(
+            "CREATE TABLE accounts (id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES orgs(id));",
+            "CREATE TABLE orgs (id INTEGER PRIMARY KEY);"
+        ).tables
+        val empty = SchemaVersion(MigrationVersion.of(1), emptyMap(), null)
+        val full = SchemaVersion(MigrationVersion.of(2), tables, null)
+
+        val create = generator.generateMigration(empty, full)
+        val drop = generator.generateMigration(full, empty)
+
+        assertTrue(create.indexOf("CREATE TABLE orgs") < create.indexOf("CREATE TABLE accounts"))
+        assertTrue(drop.indexOf("DROP TABLE IF EXISTS accounts") < drop.indexOf("DROP TABLE IF EXISTS orgs"))
+    }
+
+    @Test
+    fun `adds a key that closes a cycle after both tables exist`() {
+        val a = TableSchema(
+            name = "a",
+            columns = listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true), ColumnDef("b_id", "INTEGER")),
+            primaryKey = listOf("id"),
+            foreignKeys = listOf(ForeignKey(listOf("b_id"), "b", listOf("id")))
+        )
+        val b = TableSchema(
+            name = "b",
+            columns = listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true), ColumnDef("a_id", "INTEGER")),
+            primaryKey = listOf("id"),
+            foreignKeys = listOf(ForeignKey(listOf("a_id"), "a", listOf("id")))
+        )
+        val sql = generator.generateMigration(
+            SchemaVersion(MigrationVersion.of(1), emptyMap(), null),
+            SchemaVersion(MigrationVersion.of(2), mapOf("a" to a, "b" to b), null),
+            SqlDialect.POSTGRESQL
+        )
+
+        assertTrue(sql.indexOf("CREATE TABLE b") < sql.indexOf("CREATE TABLE a"))
+        assertContains(sql, "ALTER TABLE b ADD FOREIGN KEY (a_id) REFERENCES a(id);")
+        assertEquals(1, Regex("REFERENCES a\\(id\\)").findAll(sql).count())
+    }
+
+    @Test
+    fun `creates a new table before an existing table gains a key to it`() {
+        val sql = generator.generateMigration(
+            parsedVersion(1, "CREATE TABLE orders (id INTEGER PRIMARY KEY);"),
+            parsedVersion(
+                2,
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY, vendor_id INTEGER REFERENCES vendors(id));",
+                "CREATE TABLE vendors (id INTEGER PRIMARY KEY);"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        val create = sql.indexOf("CREATE TABLE vendors")
+        val firstReference = sql.indexOf("REFERENCES vendors(id)")
+        assertTrue(create >= 0 && firstReference > create, sql)
+    }
+
+    @Test
+    fun `adds a new table's key to a column an existing table only gains here after that change`() {
+        val sql = generator.generateMigration(
+            parsedVersion(1, "CREATE TABLE orders (id INTEGER PRIMARY KEY);"),
+            parsedVersion(
+                2,
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY, code TEXT UNIQUE);",
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, order_code TEXT REFERENCES orders(code));"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        assertContains(sql, "ALTER TABLE notes ADD FOREIGN KEY (order_code) REFERENCES orders(code);")
+        assertTrue(sql.indexOf("ALTER TABLE notes ADD FOREIGN KEY") > sql.indexOf("code TEXT"), sql)
+        assertFalse(sql.substringAfter("CREATE TABLE notes").substringBefore(");").contains("REFERENCES"), sql)
+    }
+
+    @Test
+    fun `adds a new table's key to a table rebuilt here after the rebuild`() {
+        val sql = generator.generateMigration(
+            parsedVersion(1, "CREATE TABLE orders (id INTEGER PRIMARY KEY, legacy TEXT);"),
+            parsedVersion(
+                2,
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY);",
+                "CREATE TABLE refunds (id INTEGER PRIMARY KEY, order_id INTEGER REFERENCES orders(id));"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        val key = sql.indexOf("ALTER TABLE refunds ADD FOREIGN KEY (order_id) REFERENCES orders(id);")
+        assertTrue(key >= 0, sql)
+        val change = Regex("ALTER TABLE orders|DROP TABLE orders").find(sql)?.range?.first ?: -1
+        assertTrue(change in 0 until key, sql)
+        assertFalse(sql.substringAfter("CREATE TABLE refunds").substringBefore(");").contains("REFERENCES"), sql)
+    }
+
+    private fun parsedVersion(version: Int, vararg statements: String): SchemaVersion =
+        parsed(*statements).copy(version = MigrationVersion.of(version.toLong()), migrationFile = null)
 
     private fun parsed(vararg statements: String): SchemaVersion =
         SqlParser().buildSchemaTimeline(statements.toList(), emptyList()).single()
