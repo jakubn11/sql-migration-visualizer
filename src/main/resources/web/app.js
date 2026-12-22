@@ -496,6 +496,11 @@
         if (!appRoot) return;
         appRoot.classList.remove('inspector-fill');
         if (appRoot.classList.contains('single-pane')) return;
+        // At this height the diagram beside the inspector is too small to read at any width.
+        if (appRoot.classList.contains('ultra-short')) {
+            appRoot.classList.add('inspector-fill');
+            return;
+        }
         const box = appRoot.getBoundingClientRect();
         const styles = getComputedStyle(appRoot);
         const gap = parseFloat(styles.getPropertyValue('--panel-gap')) || 10;
@@ -1575,7 +1580,6 @@
             if (!window.CreateMigrationModule) return;
             var opts = options || {};
             if ((!options || Object.keys(opts).length === 0) && state.pendingMigration && state.pendingMigration.hasPendingChanges) {
-                showToast('Pending migration draft loaded for review.', 'info');
                 window.CreateMigrationModule.openModal({
                     sql: state.pendingMigration.generatedSql,
                     name: state.pendingMigration.suggestedName || inferMigrationNameFromSql(state.pendingMigration.generatedSql),

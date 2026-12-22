@@ -2307,6 +2307,10 @@ code {
     max-width: 460px;
 }
 
+.create-modal-content {
+    max-width: 520px;
+}
+
 .confirm-modal-body {
     display: flex;
     align-items: flex-start;
@@ -4074,4 +4078,180 @@ code {
 .history-filter .segmented-control-btn.active {
     background: var(--accent-bg);
     box-shadow: none;
+}
+
+/* Side-docked: search gets its own row across the History drawer, so its results span it too. */
+#app.single-pane #history .search-container {
+    flex: 1 0 100%;
+}
+
+#app.single-pane #history .search-results {
+    left: 0;
+    right: 0;
+    width: auto;
+    max-width: none;
+    max-height: min(420px, calc(100vh - 160px));
+}
+
+/* Short tool windows (docked at the bottom): dialogs use the whole height and the extra width. */
+@media (max-height: 460px) {
+    .modal-overlay {
+        padding: 8px;
+    }
+
+    .modal-content {
+        width: 96%;
+        max-width: min(900px, 96vw);
+        max-height: 100%;
+        border-radius: var(--radius-lg);
+    }
+
+    .confirm-modal-content {
+        max-width: 460px;
+    }
+
+    .modal-header {
+        padding: 8px 14px;
+    }
+
+    .modal-header h3 {
+        font-size: var(--text-md);
+    }
+
+    .modal-body {
+        padding: 10px 14px;
+    }
+
+    .modal-actions {
+        padding: 8px 14px;
+    }
+
+    .modal-body .form-group {
+        gap: 2px;
+        margin-bottom: 8px;
+    }
+
+    .modal-body .sql-editor,
+    .modal-body .sql-editor-input {
+        min-height: 72px;
+    }
+}
+
+/* Side-docked Diff: From → To on one row, Generate below; the labels stay for screen readers. */
+#app.single-pane .diff-sheet .diff-controls {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+#app.single-pane .diff-sheet .diff-selector {
+    flex: 1 1 0;
+    flex-direction: row;
+    width: auto;
+    min-width: 0;
+}
+
+#app.single-pane .diff-sheet .diff-selector label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+#app.single-pane .diff-sheet .diff-arrow {
+    display: block;
+    flex: none;
+    color: var(--text-muted);
+}
+
+#app.single-pane .diff-sheet #btn-generate-migration {
+    flex: 1 0 100%;
+    margin-left: 0;
+}
+
+/* Short windows: the inspector's heading is one line and the risk is its headline. */
+#app.very-short #panel-timeline #schema-detail-title {
+    font-size: var(--text-xl);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#app.ultra-short #panel-timeline #schema-detail-subtitle,
+#app.ultra-short .version-risk-items {
+    display: none;
+}
+
+#app.very-short .validation-summary-card {
+    padding: 8px 12px;
+}
+
+/* The narrowest dock: Export is an icon and the pending tag a dot, so every view and + stay in reach. */
+.dock-export {
+    gap: 6px;
+}
+
+.dock-export-icon {
+    display: none;
+}
+
+#app.ultra-compact .dock-export-icon {
+    display: block;
+}
+
+#app.ultra-compact .dock-export-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+}
+
+#app.ultra-compact .version-bar-pending {
+    width: 10px;
+    height: 10px;
+    padding: 0;
+    font-size: 0;
+}
+
+/* Diff: the same quiet rule, History, Open SQL, Lineage and SQL show on hover or focus. */
+.diff-table-section .diff-source-btn {
+    opacity: 0;
+    transition: opacity var(--transition-fast);
+}
+
+.diff-table-header:hover .diff-source-btn,
+.diff-table-header:focus-within .diff-source-btn,
+.diff-line:hover .diff-source-btn,
+.diff-line:focus-within .diff-source-btn {
+    opacity: 1;
+}
+
+#app.ultra-compact #dock .dock-divider {
+    display: none;
+}
+
+#app.ultra-compact #dock .tab {
+    padding: 0 5px;
+}
+
+#app.single-pane .diff-sheet .version-dropdown {
+    flex: 1 1 0;
+    min-width: 0;
+}
+
+#app.single-pane .diff-sheet .version-dropdown-trigger {
+    width: 100%;
+    min-width: 0;
+}
+
+.version-dropdown-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
