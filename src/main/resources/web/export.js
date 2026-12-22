@@ -6,18 +6,15 @@
 (function() {
     'use strict';
 
-    function drawWatermark(ctx, canvasWidth, canvasHeight) {
-        // The export canvas is in device pixels (it was copied from the
-        // DPR-scaled ER canvas), so scale visual sizes by DPR to keep the
-        // watermark looking right on hi-DPI screens.
-        var dpr = window.devicePixelRatio || 1;
+    // [scale] is the image's pixels per diagram unit, so the watermark keeps its size next to the tables.
+    function drawWatermark(ctx, canvasWidth, canvasHeight, scale) {
         var logoImg = document.querySelector('.logo-icon-image');
         var brand = 'SQL Migration Visualizer';
 
-        var padding = 16 * dpr;
-        var logoSize = 22 * dpr;
-        var spacing = 8 * dpr;
-        var fontSize = 12 * dpr;
+        var padding = 16 * scale;
+        var logoSize = 22 * scale;
+        var spacing = 8 * scale;
+        var fontSize = 12 * scale;
 
         var fontFamily = getComputedStyle(document.documentElement)
             .getPropertyValue('--font-sans')
@@ -87,50 +84,31 @@
     window.ExportModule = {
 
         /**
-         * Export the ER diagram canvas as PNG via save dialog.
+         * Export the whole ER diagram, not only the part on screen, as PNG via save dialog.
          */
         exportErAsPng: function() {
-            var canvas = document.getElementById('er-canvas');
-            if (!canvas || !window.__bridge) return;
-
             var er = window.ERDiagramModule;
-            var savedHovered = er ? er.hoveredTable : null;
-            var savedFocused = er ? er.focusedTable : null;
-            if (er) {
-                // Re-render without hover or focus highlights so the export is clean.
-                er.hoveredTable = null;
-                er.focusedTable = null;
-                er.draw();
+            if (!er || !window.__bridge) return;
+
+            var rendered = er.renderToCanvas(2);
+            if (!rendered) {
+                window.AppUi.showToast('There are no tables to export.', 'info');
+                return;
             }
+            var canvas = rendered.canvas;
+            drawWatermark(canvas.getContext('2d'), canvas.width, canvas.height, rendered.scale);
 
-            try {
-                var exportCanvas = document.createElement('canvas');
-                exportCanvas.width = canvas.width;
-                exportCanvas.height = canvas.height;
-                var ctx = exportCanvas.getContext('2d');
-
-                var isDark = document.documentElement.getAttribute('data-theme') !== 'light';
-                var panelBackground = getComputedStyle(document.documentElement).getPropertyValue('--bg-primary').trim();
-                ctx.fillStyle = panelBackground || (isDark ? '#131821' : '#F5F7FB');
-                ctx.fillRect(0, 0, exportCanvas.width, exportCanvas.height);
-                ctx.drawImage(canvas, 0, 0);
-
-                drawWatermark(ctx, exportCanvas.width, exportCanvas.height);
-
-                var dataUrl = exportCanvas.toDataURL('image/png');
-                var base64 = dataUrl.replace('data:image/png;base64,', '');
-                window.__bridge.saveFile(JSON.stringify({
-                    fileName: 'er-diagram.png',
-                    content: base64,
-                    encoding: 'base64'
-                }));
-            } finally {
-                if (er) {
-                    er.hoveredTable = savedHovered;
-                    er.focusedTable = savedFocused;
-                    er.draw();
-                }
+            var prefix = 'data:image/png;base64,';
+            var dataUrl = canvas.toDataURL('image/png');
+            if (dataUrl.indexOf(prefix) !== 0) {
+                window.AppUi.showToast('Could not create the image.', 'error');
+                return;
             }
+            window.__bridge.saveFile(JSON.stringify({
+                fileName: 'er-diagram.png',
+                content: dataUrl.slice(prefix.length),
+                encoding: 'base64'
+            }));
         },
 
         /**

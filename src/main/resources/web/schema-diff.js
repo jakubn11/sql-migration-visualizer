@@ -7,6 +7,8 @@
 (function() {
     'use strict';
 
+    const MAX_OTHER_STATEMENTS = 20;
+
     const SchemaDiffModule = {
         render: function(state) {
             const versions = state.schemaVersions;
@@ -40,7 +42,8 @@
             if (summary) {
                 summary.innerHTML = '';
             }
-            content.innerHTML = this.renderDiff(diff);
+            const others = this.otherStatements(versions, fromSchema, toSchema);
+            content.innerHTML = this.renderDiff(diff, others.length) + this.renderOtherStatements(others);
 
             const genBtn = document.getElementById('btn-generate-migration');
             if (genBtn) {
@@ -246,12 +249,44 @@
             return notes;
         },
 
-        renderDiff: function(diff) {
+        // Statements of the migrations between the two versions that no table, column or key shows:
+        // views, indexes and the like, and changes to the data.
+        otherStatements: function(versions, fromSchema, toSchema) {
+            const from = versions.indexOf(fromSchema);
+            const to = versions.indexOf(toSchema);
+            return versions.slice(Math.min(from, to) + 1, Math.max(from, to) + 1).reduce(function(all, version) {
+                const changes = version.changesSummary || {};
+                return all.concat((changes.unmodeledStatements || []).concat(changes.dataStatements || []).map(function(sql) {
+                    return { version: String(version.version), sql: sql };
+                }));
+            }, []);
+        },
+
+        renderOtherStatements: function(statements) {
+            if (statements.length === 0) return '';
+            const shown = statements.slice(0, MAX_OTHER_STATEMENTS);
+            const hidden = statements.length - shown.length;
+            const one = statements.length === 1;
+            return `
+                <section class="unmodeled-statements diff-other">
+                    <div class="unmodeled-statements-title">${statements.length} statement${one ? '' : 's'} not compared</div>
+                    <p class="unmodeled-statements-text">The diff covers tables, columns and keys. The migrations in this range also run ${one ? 'this' : 'these'}:</p>
+                    <ul class="unmodeled-statements-list">
+                        ${shown.map(function(statement) {
+                            return '<li><code>V' + escapeHtml(statement.version) + ' \u00b7 ' + escapeHtml(statement.sql) + '</code></li>';
+                        }).join('')}
+                        ${hidden > 0 ? '<li>and ' + hidden + ' more</li>' : ''}
+                    </ul>
+                </section>
+            `;
+        },
+
+        renderDiff: function(diff, otherCount) {
             if (diff.length === 0) {
                 return `
                     <div class="empty-state empty-state-inline">
-                        <h3>No differences</h3>
-                        <p>The two selected versions have identical schemas.</p>
+                        <h3>${otherCount > 0 ? 'No table changes' : 'No differences'}</h3>
+                        <p>Tables, columns and keys are the same in both versions.</p>
                     </div>
                 `;
             }
@@ -431,8 +466,8 @@
         var codeEl = document.getElementById('migration-code');
         var highlighted = window.SqlHighlighter ? window.SqlHighlighter.highlight(sql) : escapeHtml(sql);
         codeEl.innerHTML = highlighted;
-        modal.style.display = 'flex';
         modal._rawSql = sql;
+        window.AppUi.openDialog('migration-modal', { focus: modal.querySelector('.modal-actions .btn-primary') });
     };
 
     window.SchemaDiffModule = SchemaDiffModule;

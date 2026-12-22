@@ -56,6 +56,7 @@
 
     document.addEventListener('keydown', function(e) {
         if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+            if (window.AppUi && window.AppUi.isDialogOpen()) return;
             e.preventDefault();
             input.focus();
             input.select();

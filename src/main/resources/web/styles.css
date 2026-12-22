@@ -759,6 +759,10 @@ code {
     word-break: break-word;
 }
 
+.diff-other {
+    margin-top: var(--space-md);
+}
+
 .table-history-card {
     padding: var(--space-md) var(--space-lg);
     border-radius: var(--radius-xl);
@@ -2250,6 +2254,11 @@ code {
     background: linear-gradient(180deg, color-mix(in srgb, var(--color-success) 8%, transparent), var(--bg-secondary));
 }
 
+.toast-error {
+    border-color: color-mix(in srgb, var(--color-error) 40%, transparent);
+    background: linear-gradient(180deg, color-mix(in srgb, var(--color-error) 10%, transparent), var(--bg-secondary));
+}
+
 .toast-info {
     border-color: color-mix(in srgb, var(--color-info) 28%, transparent);
     background: linear-gradient(180deg, color-mix(in srgb, var(--color-info) 8%, transparent), var(--bg-secondary));
@@ -2266,6 +2275,10 @@ code {
     display: flex;
     flex-direction: column;
     overflow: hidden;
+}
+
+.modal-content:focus {
+    outline: none;
 }
 
 .modal-header {

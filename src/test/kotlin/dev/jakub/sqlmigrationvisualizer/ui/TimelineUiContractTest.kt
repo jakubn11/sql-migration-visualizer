@@ -80,6 +80,29 @@ class TimelineUiContractTest {
         assertContains(appJs, "tabId === state.activeTab ? NO_PANEL : tabId")
     }
 
+    @Test
+    fun `every dialog has a role and a title and opens through the shared focus handling`() {
+        val html = resourceText("/web/index.html")
+
+        val dialogs = Regex("<div class=\"modal-content[^>]*>").findAll(html).map { it.value }.toList()
+        assertEquals(3, dialogs.size)
+        dialogs.forEach { dialog ->
+            assertContains(dialog, Regex("role=\"(?:alert)?dialog\" aria-modal=\"true\""))
+            val title = Regex("aria-labelledby=\"([^\"]+)\"").find(dialog)?.groupValues?.get(1)
+            assertContains(html, "<h3 id=\"$title\"")
+        }
+        listOf("/web/app.js", "/web/create-migration.js", "/web/schema-diff.js").forEach { path ->
+            assertFalse(resourceText(path).contains("modal.style.display = "), path)
+        }
+    }
+
+    @Test
+    fun `a new migration always goes through the dialog`() {
+        val sources = listOf("/web/app.js", "/web/timeline.js", "/web/index.html").map(::resourceText)
+
+        assertFalse(sources.any { it.contains("__bridge.createMigration(") })
+    }
+
     private fun resourceText(path: String): String =
         javaClass.getResourceAsStream(path)
             ?.bufferedReader()

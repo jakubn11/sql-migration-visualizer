@@ -2,7 +2,10 @@ package dev.jakub.sqlmigrationvisualizer.ui
 
 import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
 import dev.jakub.sqlmigrationvisualizer.parser.MigrationScanner
+import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.command.undo.UndoManager
+import com.intellij.openapi.editor.Document
+import com.intellij.openapi.fileEditor.FileDocumentSynchronizationVetoer
 import com.intellij.openapi.vfs.VirtualFile
 import com.intellij.testFramework.fixtures.BasePlatformTestCase
 
@@ -116,6 +119,56 @@ class MigrationFileActionsTest : BasePlatformTestCase() {
 
         assertEquals("000002_a.down.sql", MigrationScanner.downTwinOf(up)?.name)
         assertNull(MigrationScanner.downTwinOf(lone))
+    }
+
+    fun `test a finished write is reported as a success after the file has the content`() {
+        val target = file("1_a.sql", "SELECT 1;")
+        val outcome = write(target, "SELECT 2;") { text("1_a.sql") }
+
+        assertEquals("saved: SELECT 2;", outcome)
+    }
+
+    fun `test writing a read-only file is reported as a failure`() {
+        val target = file("1_a.sql", "SELECT 1;")
+        WriteAction.run<Throwable> { target.isWritable = false }
+        try {
+            val outcome = write(target, "SELECT 2;") { "" }
+
+            assertTrue(outcome, outcome.startsWith("failed: "))
+            assertEquals("SELECT 1;", text("1_a.sql"))
+        } finally {
+            WriteAction.run<Throwable> { target.isWritable = true }
+        }
+    }
+
+    fun `test a write that never reaches the disk is reported as a failure`() {
+        val target = file("1_a.sql", "SELECT 1;")
+        val refuseSaves = object : FileDocumentSynchronizationVetoer() {
+            override fun maySaveDocument(document: Document, isSaveExplicit: Boolean): Boolean = false
+        }
+        val disposable = com.intellij.openapi.util.Disposer.newDisposable(testRootDisposable)
+        FileDocumentSynchronizationVetoer.EP_NAME.point.registerExtension(refuseSaves, disposable)
+        val outcome = try {
+            write(target, "SELECT 2;") { "" }
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(disposable)
+        }
+
+        assertEquals("failed: 1_a.sql could not be written to disk.", outcome)
+    }
+
+    private fun write(target: VirtualFile, content: String, onSaved: () -> String): String {
+        var outcome = "nothing reported"
+        MigrationFileActions.reportOutcome(
+            action = {
+                MigrationFileActions.undoableCommand(project, "Save Migration ${target.name}") {
+                    MigrationFileActions.write(target, content)
+                }
+            },
+            onSuccess = { outcome = "saved: ${onSaved()}" },
+            onFailure = { outcome = "failed: $it" }
+        )
+        return outcome
     }
 
     private fun file(name: String, content: String = "SELECT 1;"): VirtualFile =

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **+ always opens the dialog.** With schema changes pending, **+** (and **New Migration** in the title bar) wrote the suggested file straight away. It now opens with the draft filled in, so you can check it first.
+- **Success shows only once the file is written.** Creating, saving, deleting and renumbering a migration reported success before the write had run, so a failed write still looked fine. The message now follows the write. If creating or saving fails, the dialog stays open with your SQL and the reason; a failed delete, renumber or export says why.
+- **Fit shows every table.** In a large schema it stopped at 30% zoom and left tables off screen. It also fits again when the window changes size, until you zoom or pan.
+- **Diagram as image exports the whole diagram**, not only the part on screen.
+- **Diff names what it does not compare.** Versions that differ only in a view, an index or data read as "No differences". The view, index and data statements in the range are now listed under the table changes.
+- **Dialogs keep keyboard focus.** Tab stays inside the open dialog, Escape closes the Generated Migration dialog too, and closing a dialog returns focus to where you were. A dialog that deletes or discards opens on **Cancel**. Screen readers now announce dialogs as such.
+- **Generated PostgreSQL scripts can rebuild a table that other tables point at.** `DROP TABLE` failed because of their foreign keys, or the table's own key to itself. The script now takes those keys off first and puts them back after the rename. Where a key has no name in your migrations it uses PostgreSQL's default name, with a comment asking you to check it. MySQL scripts had the same problem and now pause foreign key checks around the drop; generic scripts warn about it.
+
 ## [2.0.0] - 2026-12-22
 
 ### Changed
