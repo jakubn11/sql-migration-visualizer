@@ -19,8 +19,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The accent colour is indigo (`#3B5BDB` light, `#7C95FF` dark) and diagram tables have rounder corners.
 - The project site describes the new History list, diagram and pending card.
 
-## [1.8.1] - 2026-12-17
-
 ### Fixed
 - **Export as SQL keeps composite primary keys.** A key over several columns was dropped from the script; it is now written as `PRIMARY KEY (a, b)`. The details panel marks each of its columns PK too, as the diagram already did.
 - **Exported and generated SQL creates referenced tables first.** Tables were written alphabetically, so a script with foreign keys failed on the first table that pointed at one not yet created. Tables now follow their foreign keys (and drops run the other way). In a generated migration, new tables come before the changes to existing ones, so an existing table can gain a key to a new one. Two tables that reference each other, or a new table pointing at an existing table that the same migration changes (it may add the referenced column, or rebuild the table), get that key as an `ALTER TABLE … ADD FOREIGN KEY` once both exist (inline in SQLite, which can't add one later).
@@ -33,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A table's history can be closed.** Its card has a × in the corner (Esc works too) instead of a **Clear Focus** button, and picking another migration in History closes it.
 - The IDE no longer logs an error at startup saying **Refresh Migrations** and **Validate Migrations** don't declare their update thread.
 - With History hidden, its **History** button no longer covers the start of the Diff sheet's From/To bar or the widened details panel.
+
+## [1.8.1] - 2026-12-17
+
+### Fixed
 - **New migrations in a Flyway project get a name Flyway runs.** With the file name pattern left at its default, **New Migration** wrote `8.sql` next to `V7__add_index.sql`, and Flyway skips files that aren't `V<version>__<name>`. At the default the name now follows the latest migration: `V8__add_orders.sql` in a Flyway project, `8_add_orders.sql` where files are `<version>_<name>`. A pattern set in Settings still wins. The suggested name for a pending migration follows the same rule.
 - **A new table is no longer flagged as moderate risk.** Every `CREATE TABLE` with a `NOT NULL` column was marked "New table requires complete inserts", so the timeline was amber nearly everywhere and the real high-risk versions stood out less. A new table has no rows to break, so it now reads as low risk.
 - **The validation summary reads cleanly.** "Validated 6 migration(s). 1 error(s)," is now "Validated 6 migrations: 1 error."
