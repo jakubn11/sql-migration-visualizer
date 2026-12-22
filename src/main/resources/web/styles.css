@@ -4319,3 +4319,130 @@ code {
 .diff-sheet #btn-generate-migration[style*="none"] + .panel-close {
     margin-left: auto;
 }
+
+/* ===== One look across panels and dialogs =====
+   Titles 14px/600 in --text-primary; labels 11px/600 sentence case; notice cards --radius-lg
+   with one padding; fields flat like search; every × an .icon-btn; one solid accent for +. */
+.segmented-control-btn,
+.form-input,
+.form-input::placeholder {
+    font-family: var(--font-sans);
+}
+
+.float-panel-title,
+#schema-detail-title,
+.modal-header h3 {
+    font-size: var(--text-xl);
+    font-weight: var(--weight-semibold);
+    color: var(--text-primary);
+}
+
+.form-label,
+.issue-guidance-label {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--text-secondary);
+}
+
+.validation-summary-card,
+.version-risk,
+.pending-card {
+    border-radius: var(--radius-lg);
+    padding: var(--space-sm) var(--space-md);
+}
+
+.pending-card {
+    padding-right: var(--space-sm);
+}
+
+.export-option,
+.export-option-icon {
+    border-radius: var(--radius-md);
+}
+
+.form-input,
+.version-stepper,
+.version-dropdown-trigger {
+    background: var(--bg-secondary);
+    border-radius: var(--control-radius);
+    box-shadow: none;
+}
+
+.form-input:hover,
+.version-dropdown-trigger:hover {
+    background: var(--bg-secondary);
+}
+
+.dock-new,
+.dock-new:hover {
+    background: var(--accent-primary);
+}
+
+.dock-new:hover {
+    background: var(--accent-primary-hover, var(--accent-primary));
+}
+
+/* Table details: types reach the card's edge; History / Open SQL / Lineage float over the row's
+   end on hover or focus instead of reserving room; a long table name is cut, full name in its title. */
+.table-card-header,
+.column-row {
+    position: relative;
+}
+
+.table-name {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.table-name-text {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.table-card-meta {
+    flex: none;
+}
+
+.card-actions,
+.column-row > .card-action {
+    position: absolute;
+    top: 50%;
+    right: var(--space-sm);
+    transform: translateY(-50%);
+    display: inline-flex;
+    gap: 4px;
+    padding-left: var(--space-sm);
+    background: linear-gradient(90deg, transparent, var(--bg-tertiary) var(--space-sm));
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--transition-fast);
+}
+
+.column-row > .card-action {
+    background: var(--bg-secondary);
+    padding-left: 0;
+}
+
+.card-actions .card-action {
+    opacity: 1;
+}
+
+.table-card-header:hover .card-actions,
+.table-card-header:focus-within .card-actions,
+.column-row:hover > .card-action,
+.column-row:focus-within > .card-action {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+/* Readable small text: 11px, not 10px. */
+.history-meta,
+.table-col-count,
+.col-nullable,
+.issue-file-link {
+    font-size: var(--text-sm);
+}

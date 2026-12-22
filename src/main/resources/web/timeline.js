@@ -533,12 +533,14 @@
                     return `
                         <div class="${cardClass}" data-table-name="${escapeHtml(name)}" style="animation-delay: ${i * 0.03}s">
                             <div class="table-card-header">
-                                <span class="table-name">${indicator}${escapeHtml(name)}</span>
+                                <span class="table-name" title="${escapeHtml(name)}">${indicator}<span class="table-name-text">${escapeHtml(name)}</span></span>
                                 <div class="table-card-meta">
                                     ${statusLabel}
                                     <span class="table-col-count">${table.columns.length} col${table.columns.length !== 1 ? 's' : ''}</span>
+                                    <span class="card-actions">
                                     <button type="button" class="btn btn-accent btn-xs card-action" title="Focus table history" onclick="event.stopPropagation(); window.AppActions && window.AppActions.showTableHistory('${escapeJs(name)}', '${escapeJs(String(version.version))}')">History</button>
                                     <button type="button" class="btn btn-accent btn-xs card-action" title="Open related schema file" onclick="event.stopPropagation(); window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(name)}'}))">Open SQL</button>
+                                    </span>
                                 </div>
                             </div>
                             <div class="table-card-body">
