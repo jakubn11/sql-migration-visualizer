@@ -4308,3 +4308,14 @@ code {
 #app.history-collapsed:not(.single-pane) #timeline-empty {
     top: calc(2 * var(--panel-gap) + var(--control-height));
 }
+
+/* Each panel closes with a × at the end of its header row (or Esc, or its dock button again). */
+.panel-close {
+    flex: none;
+    margin-left: 4px;
+}
+
+.inspector-head .panel-close,
+.diff-sheet #btn-generate-migration[style*="none"] + .panel-close {
+    margin-left: auto;
+}

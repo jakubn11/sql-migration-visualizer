@@ -164,7 +164,7 @@
             // The panel opens on the Default tab setting, and moves there when that setting changes.
             const defaultTab = state.settings.defaultTab || 'timeline';
             if ((!state.ui.initialSettingsApplied || previousDefaultTab !== defaultTab) &&
-                document.querySelector(`.tab[data-tab="${defaultTab}"]`)) {
+                (defaultTab === NO_PANEL || document.querySelector(`.tab[data-tab="${defaultTab}"]`))) {
                 state.ui.initialSettingsApplied = true;
                 switchTab(defaultTab);
             }
@@ -184,16 +184,25 @@
     };
 
     // ===== Tab Switching =====
+    // The dock's buttons open a panel over the diagram; the open one's button closes it again.
     document.getElementById('tab-bar').addEventListener('click', function(e) {
         const tab = e.target.closest('.tab');
         if (!tab) return;
 
         const tabId = tab.dataset.tab;
-        switchTab(tabId);
+        switchTab(tabId === state.activeTab ? NO_PANEL : tabId);
     });
 
+    document.addEventListener('click', function(e) {
+        if (!e.target.closest('[data-close-panel]')) return;
+        closePanel();
+    });
+
+    // With no panel open the mode is 'er-diagram': only the diagram, with zoom in the dock.
+    const NO_PANEL = 'er-diagram';
+
     function switchTab(tabId) {
-        if (!document.querySelector(`.tab[data-tab="${tabId}"]`)) tabId = 'timeline';
+        if (tabId !== NO_PANEL && !document.querySelector(`.tab[data-tab="${tabId}"]`)) tabId = 'timeline';
         state.activeTab = tabId;
         persistUiPreferences();
         closeExportMenu();
@@ -201,7 +210,7 @@
         document.querySelectorAll('#tab-bar .tab').forEach(function(t) {
             const active = t.dataset.tab === tabId;
             t.classList.toggle('active', active);
-            t.setAttribute('aria-selected', active ? 'true' : 'false');
+            t.setAttribute('aria-pressed', active ? 'true' : 'false');
         });
 
         // The diagram is the stage under every view; the other views float over it.
@@ -213,6 +222,17 @@
         if (hint) hint.hidden = tabId !== 'diff';
 
         renderActivePanel();
+    }
+
+    // Closes the open panel and leaves the diagram; focus goes back to the panel's dock button.
+    function closePanel() {
+        const closing = state.activeTab;
+        if (closing === NO_PANEL) return;
+        const panel = document.getElementById(`panel-${closing}`);
+        const hadFocus = panel && panel.contains(document.activeElement);
+        switchTab(NO_PANEL);
+        const button = document.querySelector(`#tab-bar .tab[data-tab="${closing}"]`);
+        if (button && (hadFocus || !document.activeElement || document.activeElement === document.body)) button.focus();
     }
 
     initializeResponsiveLayout();
@@ -692,6 +712,7 @@
         // Escape closes a table history the same way its × does, unless something above it is open.
         document.addEventListener('keydown', function(event) {
             if (event.key !== 'Escape' || event.defaultPrevented || !state.ui.timelineFocus || isHistoryDrawer()) return;
+            if (state.activeTab !== 'timeline') return;
             if (document.querySelector('.modal-overlay[style*="flex"]')) return;
             const results = document.getElementById('search-results');
             if (results && results.style.display !== 'none') return;
@@ -703,6 +724,20 @@
             if (document.querySelector('.modal-overlay[style*="flex"]')) return;
             event.preventDefault();
             setHistoryDrawerOpen(false);
+        });
+        // Then Escape closes the open panel, unless a dialog, menu, list or text field has it.
+        document.addEventListener('keydown', function(event) {
+            if (event.key !== 'Escape' || event.defaultPrevented || state.activeTab === NO_PANEL || isHistoryDrawer()) return;
+            if (document.querySelector('.modal-overlay[style*="flex"]')) return;
+            if (document.querySelector('.version-dropdown.open')) return;
+            const exportMenu = document.getElementById('export-menu');
+            if (exportMenu && !exportMenu.hidden) return;
+            const results = document.getElementById('search-results');
+            if (results && results.style.display !== 'none') return;
+            const active = document.activeElement;
+            if (active && (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA' || active.tagName === 'SELECT' || active.isContentEditable)) return;
+            event.preventDefault();
+            closePanel();
         });
 
         const exportButton = document.getElementById('btn-export-menu');
@@ -734,7 +769,7 @@
             });
         }
 
-        // Arrow keys move between the dock's views, as in a tab list.
+        // Arrow keys move focus between the dock's panel buttons; Enter or Space opens one.
         const tabBar = document.getElementById('tab-bar');
         if (tabBar) {
             tabBar.addEventListener('keydown', function(event) {
@@ -744,7 +779,6 @@
                 if (at < 0) return;
                 event.preventDefault();
                 const next = tabs[(at + (event.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
-                switchTab(next.dataset.tab);
                 next.focus();
             });
         }
@@ -1175,7 +1209,8 @@
                     return;
                 }
 
-                if (e.key === 'Escape') {
+                if (e.key === 'Escape' && dropdown.classList.contains('open')) {
+                    e.preventDefault();
                     closeAllVersionDropdowns();
                 }
                 return;

@@ -118,6 +118,7 @@
                             <button class="icon-btn icon-btn-danger" id="btn-delete-migration" title="Delete migration" aria-label="Delete migration" style="display:none">
                                 <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z" fill="currentColor"/></svg>
                             </button>
+                            <button type="button" class="icon-btn panel-close" data-close-panel title="Close Timeline (Esc)" aria-label="Close Timeline"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg></button>
                         </div>
                     </div>
                     <div id="schema-detail-risk" class="version-risk" role="note" hidden></div>
@@ -162,6 +163,7 @@
                         <select id="diff-to" class="version-select-native" tabindex="-1" aria-hidden="true"></select>
                     </div>
                     <button class="btn btn-primary btn-sm" id="btn-generate-migration" style="display:none">Generate migration</button>
+                    <button type="button" class="icon-btn panel-close" data-close-panel title="Close Diff (Esc)" aria-label="Close Diff"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg></button>
                 </div>
                 <div id="diff-summary" aria-live="polite"></div>
                 <div id="diff-content"></div>
@@ -170,6 +172,7 @@
             <section id="panel-validation" class="panel float-panel inspector" aria-label="Problems">
                 <div class="inspector-head">
                     <h2 class="float-panel-title">Problems</h2>
+                    <button type="button" class="icon-btn panel-close" data-close-panel title="Close Problems (Esc)" aria-label="Close Problems"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg></button>
                 </div>
                 <div id="validation-summary"></div>
                 <div id="validation-issues"></div>
@@ -177,11 +180,10 @@
         </main>
 
         <nav id="dock" class="float-panel" aria-label="Views">
-            <div id="tab-bar" role="tablist" aria-label="Views">
-                <button class="tab active" data-tab="timeline" role="tab" aria-selected="true">Timeline</button>
-                <button class="tab" data-tab="diff" role="tab" aria-selected="false">Diff</button>
-                <button class="tab" data-tab="er-diagram" role="tab" aria-selected="false">Diagram</button>
-                <button class="tab" data-tab="validation" role="tab" aria-selected="false">
+            <div id="tab-bar" role="group" aria-label="Panels">
+                <button class="tab active" data-tab="timeline" aria-pressed="true" aria-controls="panel-timeline">Timeline</button>
+                <button class="tab" data-tab="diff" aria-pressed="false" aria-controls="panel-diff">Diff</button>
+                <button class="tab" data-tab="validation" aria-pressed="false" aria-controls="panel-validation">
                     Problems
                     <span class="badge" id="validation-badge" hidden>0</span>
                 </button>
