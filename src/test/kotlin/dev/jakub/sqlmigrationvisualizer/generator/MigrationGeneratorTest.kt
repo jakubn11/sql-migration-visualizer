@@ -419,6 +419,43 @@ class MigrationGeneratorTest {
         assertEquals(1, Regex("REFERENCES a\\(id\\)").findAll(sql).count())
     }
 
+    @Test
+    fun `creates a new table before an existing table gains a key to it`() {
+        val sql = generator.generateMigration(
+            parsedVersion(1, "CREATE TABLE orders (id INTEGER PRIMARY KEY);"),
+            parsedVersion(
+                2,
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY, vendor_id INTEGER REFERENCES vendors(id));",
+                "CREATE TABLE vendors (id INTEGER PRIMARY KEY);"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        val create = sql.indexOf("CREATE TABLE vendors")
+        val firstReference = sql.indexOf("REFERENCES vendors(id)")
+        assertTrue(create >= 0 && firstReference > create, sql)
+    }
+
+    @Test
+    fun `adds a new table's key to a column an existing table only gains here after that change`() {
+        val sql = generator.generateMigration(
+            parsedVersion(1, "CREATE TABLE orders (id INTEGER PRIMARY KEY);"),
+            parsedVersion(
+                2,
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY, code TEXT UNIQUE);",
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, order_code TEXT REFERENCES orders(code));"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        assertContains(sql, "ALTER TABLE notes ADD FOREIGN KEY (order_code) REFERENCES orders(code);")
+        assertTrue(sql.indexOf("ALTER TABLE notes ADD FOREIGN KEY") > sql.indexOf("code TEXT"), sql)
+        assertFalse(sql.substringAfter("CREATE TABLE notes").substringBefore(");").contains("REFERENCES"), sql)
+    }
+
+    private fun parsedVersion(version: Int, vararg statements: String): SchemaVersion =
+        parsed(*statements).copy(version = MigrationVersion.of(version.toLong()), migrationFile = null)
+
     private fun parsed(vararg statements: String): SchemaVersion =
         SqlParser().buildSchemaTimeline(statements.toList(), emptyList()).single()
 

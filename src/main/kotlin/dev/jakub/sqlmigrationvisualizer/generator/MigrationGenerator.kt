@@ -43,17 +43,32 @@ class MigrationGenerator {
             comparableTables += fromTable to toTable
         }
 
-        comparableTables.forEach { (fromTable, toTable) ->
-            statements += generateTableChanges(fromTable, toTable, dialect)
-        }
-
+        // New tables go before the changes to existing ones, which may gain keys to them. A new
+        // table's key to a column an existing table only gains here waits until after those
+        // changes, as does a key that closes a cycle (SQLite keeps both inline: it can't add one).
         val createOrder = orderByForeignKeys(remainingTo)
-        val deferredKeys = if (dialect == SqlDialect.SQLITE) emptySet() else createOrder.deferred
+        val existingColumns = comparableTables.associate { (fromTable, _) ->
+            fromTable.name.lowercase() to fromTable.columns.map { it.name.lowercase() }.toSet()
+        }
+        val deferredKeys = if (dialect == SqlDialect.SQLITE) emptyList() else {
+            val needsNewColumn = createOrder.names.flatMap { name ->
+                remainingTo.getValue(name).foreignKeys.withIndex().filter { (_, fk) ->
+                    val columns = existingColumns[fk.referencedTable.lowercase()] ?: return@filter false
+                    fk.referencedColumns.any { it.lowercase() !in columns }
+                }.map { name to it.index }
+            }
+            (createOrder.deferred + needsNewColumn).distinct()
+        }
         createOrder.names.forEach { name ->
             val table = remainingTo.getValue(name)
             val skipped = deferredKeys.filter { it.first == name }.map { it.second }.toSet()
             statements.add(withWarning(unmodeledWarning(table), generateCreateTable(table, dialect, skipForeignKeys = skipped)))
         }
+
+        comparableTables.forEach { (fromTable, toTable) ->
+            statements += generateTableChanges(fromTable, toTable, dialect)
+        }
+
         deferredKeys.forEach { (name, index) ->
             val table = remainingTo.getValue(name)
             statements.add("ALTER TABLE ${quote(table.name, dialect)} ADD ${renderForeignKey(table.foreignKeys[index], dialect)};")
