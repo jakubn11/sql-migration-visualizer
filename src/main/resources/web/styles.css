@@ -3736,10 +3736,20 @@ code {
     justify-content: center;
 }
 
+/* The tabs scroll inside the dock if they must; the dock itself doesn't, or it would clip the Export menu. */
 #app.ultra-compact #dock {
     justify-content: flex-start;
-    overflow-x: auto;
-    scrollbar-width: none;
+}
+
+#app.ultra-compact #dock #tab-bar {
+    flex: 0 1 auto;
+}
+
+#app.ultra-compact .export-menu {
+    left: auto;
+    right: -4px;
+    transform: none;
+    width: min(260px, calc(100vw - 2 * var(--panel-gap)));
 }
 
 #app.ultra-compact #dock .tab {
@@ -4254,4 +4264,15 @@ code {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+@media (max-width: 460px) {
+    .modal-body .form-row {
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .modal-body .form-row > .form-group:last-child {
+        flex: 1 1 160px;
+    }
 }
