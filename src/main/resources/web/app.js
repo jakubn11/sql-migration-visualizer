@@ -692,6 +692,15 @@
                 }
             });
         }
+        // Escape closes a table history the same way its × does, unless something above it is open.
+        document.addEventListener('keydown', function(event) {
+            if (event.key !== 'Escape' || event.defaultPrevented || !state.ui.timelineFocus || isHistoryDrawer()) return;
+            if (document.querySelector('.modal-overlay[style*="flex"]')) return;
+            const results = document.getElementById('search-results');
+            if (results && results.style.display !== 'none') return;
+            event.preventDefault();
+            window.AppActions.clearTableHistory();
+        });
         document.addEventListener('keydown', function(event) {
             if (event.key !== 'Escape' || event.defaultPrevented || !isHistoryDrawer()) return;
             if (document.querySelector('.modal-overlay[style*="flex"]')) return;

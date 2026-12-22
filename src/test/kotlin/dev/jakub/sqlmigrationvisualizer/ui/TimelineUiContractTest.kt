@@ -13,6 +13,7 @@ class TimelineUiContractTest {
 
         assertContains(timelineJs, "clearTableHistory()")
         assertContains(timelineJs, "Clear Focus")
+        assertContains(timelineJs, "table-history-close")
         assertFalse(timelineJs.contains("state.ui.timelineFocus = null"))
     }
 

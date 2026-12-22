@@ -208,6 +208,7 @@
             if (index < 0 || index >= displayVersions.length) return;
             const ui = state.ui || (state.ui = {});
             ui.erFocusTable = null;
+            ui.timelineFocus = null;
             if (extend) {
                 const anchor = typeof ui.historyAnchor === 'number' ? ui.historyAnchor : state.selectedVersion;
                 state.selectedVersion = index;
@@ -656,6 +657,9 @@
 
             return `
                 <section class="table-history-card">
+                    <button type="button" class="icon-btn table-history-close" title="Close table history (Esc)" aria-label="Close table history" onclick="window.AppActions && window.AppActions.clearTableHistory()">
+                        <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" fill="currentColor"/></svg>
+                    </button>
                     <div class="table-history-header">
                         <div>
                             <div class="table-history-eyebrow">Table History</div>
@@ -665,7 +669,6 @@
                         <div class="table-history-header-actions">
                             ${focusMeta}
                             <button type="button" class="btn btn-ghost btn-sm" onclick="window.__bridge && window.__bridge.openRelatedSchemaSource && window.__bridge.openRelatedSchemaSource(JSON.stringify({tableName:'${escapeJs(tableName)}'}))">Open SQL</button>
-                            <button type="button" class="btn btn-ghost btn-sm" onclick="window.AppActions && window.AppActions.clearTableHistory()">Clear Focus</button>
                         </div>
                     </div>
                     <div class="table-history-list">${itemsHtml}</div>

@@ -4276,3 +4276,27 @@ code {
         flex: 1 1 160px;
     }
 }
+
+/* Table history closes with a × in its corner (or Esc), like the other cards. */
+.table-history-card {
+    position: relative;
+}
+
+.table-history-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: var(--control-height);
+    height: var(--control-height);
+}
+
+.table-history-card .table-history-header {
+    padding-right: calc(var(--control-height) + 4px);
+}
+
+/* With History hidden, the History button sits in the top-left corner: panels that reach that edge start below it. */
+#app.history-collapsed:not(.single-pane) .diff-sheet,
+#app.history-collapsed:not(.single-pane).inspector-fill .inspector,
+#app.history-collapsed:not(.single-pane) #timeline-empty {
+    top: calc(2 * var(--panel-gap) + var(--control-height));
+}
