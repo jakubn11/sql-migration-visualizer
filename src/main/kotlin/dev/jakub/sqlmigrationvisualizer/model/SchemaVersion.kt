@@ -29,7 +29,9 @@ data class ChangesSummary(
     val risk: MigrationRisk? = null,
     val renames: SchemaRenames = SchemaRenames(),
     /** Schema statements the model doesn't hold (CREATE INDEX, CREATE VIEW, …), each on one line and shortened. */
-    val unmodeledStatements: List<String> = emptyList()
+    val unmodeledStatements: List<String> = emptyList(),
+    /** Statements that change data or run code rather than schema (UPDATE, INSERT, CALL, …), in the same short form. */
+    val dataStatements: List<String> = emptyList()
 )
 
 /**

@@ -114,6 +114,11 @@ class SqlParser {
         // MySQL's RENAME TABLE, …). DML, PRAGMA and transaction control aren't schema changes.
         private val SCHEMA_STATEMENT_PATTERN = Regex("""^(?:CREATE|ALTER|DROP|RENAME)\b""", RegexOption.IGNORE_CASE)
         private val MODELED_STATEMENT_PATTERN = Regex("""^(?:CREATE\s+TABLE|ALTER\s+TABLE|DROP\s+TABLE)\b""", RegexOption.IGNORE_CASE)
+        // Neither schema nor data: transaction control, session settings and maintenance.
+        private val SESSION_STATEMENT_PATTERN = Regex(
+            """^(?:BEGIN|START|COMMIT|END|ROLLBACK|ABORT|SAVEPOINT|RELEASE|SET|RESET|PRAGMA|USE|GO|LOCK|UNLOCK|VACUUM|ANALYZE)\b""",
+            RegexOption.IGNORE_CASE
+        )
         private const val UNMODELED_STATEMENT_MAX_LENGTH = 80
 
         private val LEADING_TABLE_NAME_PATTERN = Regex("""^\s*$OPTIONAL_ONLY$QUALIFIED_IDENTIFIER""", RegexOption.IGNORE_CASE)
@@ -267,7 +272,8 @@ class SqlParser {
                         totalStatements = migration.statements.size,
                         risk = risk,
                         renames = renames,
-                        unmodeledStatements = migration.statements.mapNotNull(::unmodeledStatementSummary)
+                        unmodeledStatements = migration.statements.mapNotNull(::unmodeledStatementSummary),
+                        dataStatements = migration.statements.mapNotNull(::dataStatementSummary)
                     ),
                     risk = risk
                 )
@@ -625,9 +631,18 @@ class SqlParser {
     private fun unmodeledStatementSummary(statement: String): String? {
         val line = oneLine(statement)
         if (!SCHEMA_STATEMENT_PATTERN.containsMatchIn(line) || MODELED_STATEMENT_PATTERN.containsMatchIn(line)) return null
-        return if (line.length <= UNMODELED_STATEMENT_MAX_LENGTH) line
-        else line.take(UNMODELED_STATEMENT_MAX_LENGTH - 1).trimEnd() + "…"
+        return shortened(line)
     }
+
+    private fun dataStatementSummary(statement: String): String? {
+        val line = oneLine(statement)
+        if (line.isEmpty() || SCHEMA_STATEMENT_PATTERN.containsMatchIn(line) || SESSION_STATEMENT_PATTERN.containsMatchIn(line)) return null
+        return shortened(line)
+    }
+
+    private fun shortened(line: String): String =
+        if (line.length <= UNMODELED_STATEMENT_MAX_LENGTH) line
+        else line.take(UNMODELED_STATEMENT_MAX_LENGTH - 1).trimEnd() + "…"
 
     private fun removeUnmodeledConstraint(
         schema: MutableMap<String, TableSchema>,

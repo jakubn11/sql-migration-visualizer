@@ -45,7 +45,7 @@
 | MySQL / MariaDB | Emits `MODIFY COLUMN` / `CHANGE COLUMN` for in-place changes and renames |
 | SQLite | Wraps complex column changes in the standard 12-step rebuild with `PRAGMA foreign_keys` guards |
 
-A generated migration is a draft to review, not a finished script. The plugin reads a column's name, type, nullability, default, and primary and foreign keys; it does not write back `UNIQUE`, `CHECK`, `COLLATE`, `AUTOINCREMENT` / `AUTO_INCREMENT`, `ON DELETE` / `ON UPDATE` actions or index lines. Wherever the draft defines a table or a column anew (`CREATE TABLE`, a table rebuild, `ADD COLUMN`, MySQL's `MODIFY` / `CHANGE COLUMN`), a `-- WARNING:` comment above the statement lists what the original definition had that the statement leaves out, so it can be added back by hand. A table rebuild also warns that the table's indexes and triggers are dropped with it. Table and column names that are reserved words (`order`, `group`, `user`) are quoted for the chosen dialect.
+A generated migration is a draft to review, not a finished script. The plugin reads a column's name, type, nullability, default, and primary and foreign keys; it does not write back `UNIQUE`, `CHECK`, `COLLATE`, `AUTOINCREMENT` / `AUTO_INCREMENT`, `ON DELETE` / `ON UPDATE` actions or index lines. Wherever the draft defines a table or a column anew (`CREATE TABLE`, a table rebuild, `ADD COLUMN`, MySQL's `MODIFY` / `CHANGE COLUMN`), a `-- WARNING:` comment above the statement lists what the original definition had that the statement leaves out, so it can be added back by hand. A table rebuild also warns that the table's indexes and triggers are dropped with it. When other tables point at the rebuilt one, a PostgreSQL draft drops their foreign keys first and adds them back afterwards, a MySQL draft pauses foreign key checks around the drop, and a generic draft warns about it. Table and column names that are reserved words (`order`, `group`, `user`) are quoted for the chosen dialect.
 
 ## Installation
 
@@ -100,7 +100,7 @@ Open the **SQL Migrations** panel at the bottom of the IDE. The schema diagram f
 
 **Theme:** the panel follows the IDE. In a light or dark editor colour scheme it turns light or dark, and with the New UI's Dark or Light theme it also takes the IDE's own panel background, borders, UI font and editor font, so it reads as part of the IDE. A theme whose panel colour would leave the panel's text under WCAG AA contrast (Darcula, classic IntelliJ Light, some custom themes) keeps the plugin's own surfaces; the fonts still follow the IDE.
 
-**Export:** **Export** in the dock offers **Schema as SQL** (the shown version's `CREATE TABLE` statements, as `schema-v<version>.sql`), **Schema as JSON** (every parsed version, as `schema-versions.json`) and **Diagram as image** (`er-diagram.png`). **Export Schema** in the tool window's title bar offers the first two for the latest version. All of them prompt with a native **Save As** dialog.
+**Export:** **Export** in the dock offers **Schema as SQL** (the shown version's `CREATE TABLE` statements, as `schema-v<version>.sql`), **Schema as JSON** (every parsed version, as `schema-versions.json`) and **Diagram as image** (every table, as `er-diagram.png`). **Export Schema** in the tool window's title bar offers the first two for the latest version. All of them prompt with a native **Save As** dialog.
 
 **Create Migration dialog:**
 

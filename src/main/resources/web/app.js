@@ -834,11 +834,8 @@
         }
         if (emptyAction) {
             emptyAction.innerHTML = hasPending
-                ? '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 10H8v-2h5v2zm0 4H8v-2h5v2zm0-8V3.5L18.5 9H13z" fill="currentColor"/></svg>Create Suggested Migration'
+                ? '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V8l-6-6zm-1 10H8v-2h5v2zm0 4H8v-2h5v2zm0-8V3.5L18.5 9H13z" fill="currentColor"/></svg>Review Suggested Migration'
                 : '<svg viewBox="0 0 24 24" width="14" height="14"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z" fill="currentColor"/></svg>Create Migration';
-            emptyAction.onclick = hasPending
-                ? function() { window.AppActions && window.AppActions.quickCreatePendingMigration(); }
-                : function() { window.AppActions && window.AppActions.openMigrationComposer(); };
         }
     }
 
@@ -1340,7 +1337,7 @@
                     toast.parentNode.removeChild(toast);
                 }
             }, 180);
-        }, 2400);
+        }, tone === 'error' ? 7000 : 2400);
     }
 
     function copyText(text, successMessage) {
@@ -1357,18 +1354,23 @@
     }
 
     function fallbackCopyText(text, successMessage) {
+        const focused = document.activeElement;
+        const dialog = openDialogs[openDialogs.length - 1];
+        // Inside an open dialog, which would take focus back from a field outside it.
+        const host = dialog ? dialog.element : document.body;
         const textarea = document.createElement('textarea');
         textarea.value = text;
         textarea.setAttribute('readonly', '');
         textarea.style.position = 'fixed';
         textarea.style.opacity = '0';
-        document.body.appendChild(textarea);
+        host.appendChild(textarea);
         textarea.select();
         try {
             document.execCommand('copy');
             showToast(successMessage || 'Copied.', 'success');
         } finally {
-            document.body.removeChild(textarea);
+            host.removeChild(textarea);
+            if (focused && focused.isConnected) focused.focus();
         }
     }
 
@@ -1392,6 +1394,73 @@
         }));
     }
 
+    // ===== Dialogs =====
+    // Open dialogs, the topmost last. Focus and Escape belong to that one; closing it hands
+    // focus back to where it was.
+    const openDialogs = [];
+
+    function openDialog(id, options) {
+        const element = document.getElementById(id);
+        if (!element) return;
+        const opts = options || {};
+        const reopened = openDialogs.findIndex(function(dialog) { return dialog.element === element; });
+        const returnFocus = reopened >= 0 ? openDialogs.splice(reopened, 1)[0].returnFocus : document.activeElement;
+        openDialogs.push({ element: element, returnFocus: returnFocus, onEscape: opts.onEscape });
+        element.style.display = 'flex';
+        (opts.focus || element.querySelector('.modal-content')).focus();
+    }
+
+    function closeDialog(id) {
+        const at = openDialogs.findIndex(function(dialog) { return dialog.element.id === id; });
+        if (at < 0) return;
+        const dialog = openDialogs.splice(at, 1)[0];
+        dialog.element.style.display = 'none';
+        const target = dialog.returnFocus;
+        if (target && target !== document.body && target.isConnected && target.getClientRects().length > 0) target.focus();
+    }
+
+    function dialogFocusables(element) {
+        return Array.prototype.filter.call(
+            element.querySelectorAll('button, input, textarea, select, a[href], [tabindex]:not([tabindex="-1"])'),
+            function(control) { return !control.disabled && control.tabIndex >= 0 && control.getClientRects().length > 0; }
+        );
+    }
+
+    document.addEventListener('keydown', function(event) {
+        const dialog = openDialogs[openDialogs.length - 1];
+        // The SQL editor's autocomplete takes Tab and Escape first and prevents their default.
+        if (!dialog || event.defaultPrevented) return;
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            if (dialog.onEscape) dialog.onEscape(); else closeDialog(dialog.element.id);
+            return;
+        }
+        if (event.key !== 'Tab') return;
+        const controls = dialogFocusables(dialog.element);
+        if (controls.length === 0) {
+            event.preventDefault();
+            return;
+        }
+        const first = controls[0];
+        const last = controls[controls.length - 1];
+        const active = document.activeElement;
+        const inside = controls.indexOf(active) >= 0;
+        if (event.shiftKey && (!inside || active === first)) {
+            event.preventDefault();
+            last.focus();
+        } else if (!event.shiftKey && (active === last || !dialog.element.contains(active))) {
+            event.preventDefault();
+            first.focus();
+        }
+    });
+
+    // A click or a script can't move focus behind an open dialog either.
+    document.addEventListener('focusin', function(event) {
+        const dialog = openDialogs[openDialogs.length - 1];
+        if (!dialog || dialog.element.contains(event.target)) return;
+        dialog.element.querySelector('.modal-content').focus();
+    });
+
     let pendingConfirmAction = null;
 
     function openConfirmDialog(options) {
@@ -1412,14 +1481,15 @@
         }
 
         pendingConfirmAction = typeof opts.onConfirm === 'function' ? opts.onConfirm : null;
-        modal.style.display = 'flex';
+        // Enter on a dialog that just opened must not delete or discard anything.
+        openDialog('confirm-modal', {
+            focus: opts.tone === 'danger' ? document.getElementById('confirm-modal-cancel') : submitButton,
+            onEscape: closeConfirmDialog
+        });
     }
 
     function closeConfirmDialog() {
-        const modal = document.getElementById('confirm-modal');
-        if (modal) {
-            modal.style.display = 'none';
-        }
+        closeDialog('confirm-modal');
         pendingConfirmAction = null;
     }
 
@@ -1430,14 +1500,6 @@
             action();
         }
     }
-
-    document.addEventListener('keydown', function(event) {
-        if (event.key !== 'Escape' || event.defaultPrevented) return;
-        const modal = document.getElementById('confirm-modal');
-        if (!modal || modal.style.display === 'none') return;
-        event.preventDefault();
-        closeConfirmDialog();
-    });
 
     // ===== Validation Badge =====
     function updateValidationBadge() {
@@ -1584,7 +1646,7 @@
     // ===== Helpers =====
     // Actions the tool window's title bar triggers from Kotlin (JcefBridge.runPanelAction).
     const HOST_ACTIONS = {
-        createMigration: function() { window.AppActions.handlePrimaryCreateAction(); },
+        createMigration: function() { window.AppActions.openMigrationComposer(); },
         exportSchemaJson: function() { window.ExportModule && window.ExportModule.exportSchemaAsJson(); },
         exportSchemaSql: function() { window.ExportModule && window.ExportModule.exportSchemaAsSql(); }
     };
@@ -1595,18 +1657,11 @@
                 HOST_ACTIONS[name]();
             }
         },
-        handlePrimaryCreateAction: function() {
-            if (state.pendingMigration && state.pendingMigration.hasPendingChanges) {
-                this.quickCreatePendingMigration();
-                return;
-            }
-            this.openMigrationComposer();
-        },
         openGeneratedMigrationAsDraft: function() {
             const modal = document.getElementById('migration-modal');
             if (!modal || !window.CreateMigrationModule) return;
             const sql = modal._rawSql || '';
-            modal.style.display = 'none';
+            closeDialog('migration-modal');
             window.CreateMigrationModule.openModal({
                 sql: sql,
                 name: inferMigrationNameFromSql(sql),
@@ -1663,42 +1718,6 @@
             if (window.SchemaDiffModule) {
                 window.SchemaDiffModule.render(state);
             }
-        },
-        quickCreatePendingMigration: function() {
-            if (!state.pendingMigration || !state.pendingMigration.hasPendingChanges) {
-                this.openMigrationComposer();
-                return;
-            }
-            if (!window.__bridge || !window.__bridge.createMigration || !window.CreateMigrationModule) {
-                this.openMigrationComposer();
-                return;
-            }
-
-            var defaults = window.CreateMigrationModule.getSuggestedDefaults
-                ? window.CreateMigrationModule.getSuggestedDefaults()
-                : { version: 1, directory: window.__defaultMigrationDir || '' };
-
-            if (!defaults.directory) {
-                showToast('Choose a migration directory once, then future suggested migrations can be created in one click.', 'info');
-                window.CreateMigrationModule.openModal({
-                    sql: state.pendingMigration.generatedSql,
-                    name: state.pendingMigration.suggestedName || inferMigrationNameFromSql(state.pendingMigration.generatedSql),
-                    version: state.pendingMigration.suggestedVersion || defaults.version,
-                    suggestedFileName: state.pendingMigration.suggestedFileName || '',
-                    summary: state.pendingMigration.summary || '',
-                    changeHighlights: state.pendingMigration.changeHighlights || [],
-                    risk: state.pendingMigration.risk || null,
-                    sourceKind: 'pending'
-                });
-                return;
-            }
-
-            window.__bridge.createMigration(JSON.stringify({
-                version: state.pendingMigration.suggestedVersion || defaults.version,
-                directory: defaults.directory,
-                content: state.pendingMigration.generatedSql,
-                name: state.pendingMigration.suggestedName || inferMigrationNameFromSql(state.pendingMigration.generatedSql)
-            }));
         },
         cancelPendingMigration: function() {
             if (!state.pendingMigration || !state.pendingMigration.hasPendingChanges) return;
@@ -1758,6 +1777,9 @@
         copyText: copyText,
         confirm: openConfirmDialog,
         closeConfirm: closeConfirmDialog,
+        openDialog: openDialog,
+        closeDialog: closeDialog,
+        isDialogOpen: function() { return openDialogs.length > 0; },
         submitConfirm: submitConfirmDialog,
         renderRiskBadge: renderRiskBadge,
         renderRiskList: renderRiskList,
@@ -1776,6 +1798,20 @@
     window.__onMigrationRenumbered = function(filePath) {
         const fileName = filePath ? filePath.split('/').pop() : 'Migration file';
         showToast(fileName + ' renumbered to the next free version.', 'success');
+    };
+
+    window.__onMigrationDeleteFailed = function(message) {
+        showToast('Could not delete the migration. ' + (message || ''), 'error');
+    };
+
+    window.__onMigrationRenumberFailed = function(message) {
+        showToast('Could not renumber the migration. ' + (message || ''), 'error');
+        // Brings back the Renumber button, which stays on "Renaming…" until the list is drawn again.
+        if (state.activeTab === 'validation') renderValidation();
+    };
+
+    window.__onFileSaveFailed = function(message) {
+        showToast('Could not save the file. ' + (message || ''), 'error');
     };
 
     window.__onPendingMigrationDismissed = function() {

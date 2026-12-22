@@ -4,13 +4,16 @@ import dev.jakub.sqlmigrationvisualizer.model.MigrationVersion
 import dev.jakub.sqlmigrationvisualizer.parser.MigrationScanner
 import dev.jakub.sqlmigrationvisualizer.util.MigrationFileNaming
 import com.intellij.openapi.command.WriteCommandAction
+import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.FileEditorManager
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.util.text.StringUtil
+import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
 
 /**
- * The panel's delete and renumber on a migration's file, apart from `JcefBridge` so they
- * can be run without a browser. Both take a golang-migrate up script's down script with it.
+ * The panel's save, delete and renumber on a migration's file, apart from `JcefBridge` so they
+ * can be run without a browser. Delete and renumber take a golang-migrate up script's down script with it.
  */
 internal object MigrationFileActions {
 
@@ -25,6 +28,38 @@ internal object MigrationFileActions {
             .withName(name)
             .withGlobalUndo()
             .run<Throwable> { action() }
+    }
+
+    /**
+     * Runs [action] and reports how it ended: [onSuccess] only once it has finished, [onFailure] with
+     * the reason if it threw. The panel says "saved" from here, never when the action is only queued.
+     */
+    fun reportOutcome(action: () -> Unit, onSuccess: () -> Unit, onFailure: (String) -> Unit) {
+        try {
+            action()
+        } catch (e: Exception) {
+            onFailure(e.message ?: e.javaClass.simpleName)
+            return
+        }
+        onSuccess()
+    }
+
+    /**
+     * Writes through the file's document rather than straight to disk, which is what
+     * makes the change undoable (and keeps an open editor in step). The document wants
+     * `\n` line breaks; the file's own separator is restored when it is saved.
+     */
+    fun write(file: VirtualFile, content: String) {
+        val documentManager = FileDocumentManager.getInstance()
+        val document = documentManager.getDocument(file)
+        if (document == null) {
+            VfsUtil.saveText(file, content)
+            return
+        }
+        document.setText(StringUtil.convertLineSeparators(content))
+        documentManager.saveDocument(document)
+        // saveDocument shows a disk error in a dialog of its own instead of throwing it.
+        check(!documentManager.isDocumentUnsaved(document)) { "${file.name} could not be written to disk." }
     }
 
     /**

@@ -472,6 +472,128 @@ class MigrationGeneratorTest {
         assertFalse(sql.substringAfter("CREATE TABLE refunds").substringBefore(");").contains("REFERENCES"), sql)
     }
 
+    @Test
+    fun `postgres takes keys off a rebuilt table before the drop and puts them back after the rename`() {
+        val sql = generator.generateMigration(
+            parsedVersion(
+                1,
+                "CREATE TABLE customers (id INTEGER PRIMARY KEY, legacy TEXT, parent_id INTEGER REFERENCES customers(id));",
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE);",
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, customer_id INTEGER, CONSTRAINT note_owner FOREIGN KEY (customer_id) REFERENCES customers(id));",
+                "CREATE TABLE audits (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id));"
+            ),
+            parsedVersion(
+                2,
+                "CREATE TABLE customers (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES customers(id));",
+                "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id) ON DELETE CASCADE);",
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, customer_id INTEGER, CONSTRAINT note_owner FOREIGN KEY (customer_id) REFERENCES customers(id));"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        assertInOrder(
+            sql,
+            "orders_customer_id_fkey is the name PostgreSQL gives it by default",
+            "ALTER TABLE orders DROP CONSTRAINT orders_customer_id_fkey;",
+            "ALTER TABLE audits DROP CONSTRAINT audits_customer_id_fkey;",
+            "CREATE TABLE customers__new (",
+            "DROP TABLE customers;",
+            "ALTER TABLE customers__new RENAME TO customers;",
+            "ALTER TABLE customers ADD CONSTRAINT customers_parent_id_fkey FOREIGN KEY (parent_id) REFERENCES customers(id);",
+            "--   customer_id: ON DELETE CASCADE\nALTER TABLE orders ADD CONSTRAINT orders_customer_id_fkey",
+            "DROP TABLE IF EXISTS audits;"
+        )
+        assertInOrder(
+            sql,
+            "ALTER TABLE notes DROP CONSTRAINT note_owner;",
+            "DROP TABLE customers;",
+            "ALTER TABLE notes ADD CONSTRAINT note_owner FOREIGN KEY (customer_id) REFERENCES customers(id);"
+        )
+        assertFalse(sql.contains("ALTER TABLE audits ADD"), sql)
+        assertFalse(sql.substringAfter("CREATE TABLE customers__new (").substringBefore(");").contains("REFERENCES"), sql)
+    }
+
+    @Test
+    fun `a postgres rebuild leaves the timeline with the keys of the target schema`() {
+        val before = listOf(
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, legacy TEXT, parent_id INTEGER REFERENCES customers(id));",
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, old TEXT, customer_id INTEGER REFERENCES customers(id));"
+        )
+        val target = parsedVersion(
+            2,
+            "CREATE TABLE customers (id INTEGER PRIMARY KEY, parent_id INTEGER REFERENCES customers(id));",
+            "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id));"
+        )
+        val sql = generator.generateMigration(parsedVersion(1, *before.toTypedArray()), target, SqlDialect.POSTGRESQL)
+        val statements = sql.lines().filterNot { it.startsWith("--") }.joinToString("\n")
+            .split(";").map { it.trim() }.filter { it.isNotEmpty() }
+
+        val result = parsed(*(before + statements).toTypedArray())
+
+        fun keys(version: SchemaVersion) = version.tables.mapValues { (_, table) ->
+            table.foreignKeys.map { Triple(it.columns, it.referencedTable, it.referencedColumns) }
+        }
+        assertEquals(keys(target), keys(result))
+    }
+
+    @Test
+    fun `postgres names a long unnamed key the way the server cuts it`() {
+        val table = "a_table_name_that_is_long_enough_to_matter_here"
+        val column = "a_column_name_that_is_long_too"
+        val sql = generator.generateMigration(
+            parsedVersion(
+                1,
+                "CREATE TABLE t (id INTEGER PRIMARY KEY, legacy TEXT);",
+                "CREATE TABLE $table (id INTEGER PRIMARY KEY, $column INTEGER REFERENCES t(id));"
+            ),
+            parsedVersion(
+                2,
+                "CREATE TABLE t (id INTEGER PRIMARY KEY);",
+                "CREATE TABLE $table (id INTEGER PRIMARY KEY, $column INTEGER REFERENCES t(id));"
+            ),
+            SqlDialect.POSTGRESQL
+        )
+
+        assertContains(sql, "DROP CONSTRAINT a_table_name_that_is_long_eno_a_column_name_that_is_long_t_fkey;")
+    }
+
+    @Test
+    fun `MySQL pauses its key checks only around the drop of a table that keys point at`() {
+        val orders = "CREATE TABLE orders (id INT PRIMARY KEY, customer_id INT, FOREIGN KEY (customer_id) REFERENCES customers(id));"
+        val from = arrayOf("CREATE TABLE customers (id INT PRIMARY KEY, legacy TEXT);", orders)
+        val to = arrayOf("CREATE TABLE customers (id INT PRIMARY KEY);", orders)
+
+        val referenced = generator.generateMigration(parsedVersion(1, *from), parsedVersion(2, *to), SqlDialect.MYSQL)
+        val alone = generator.generateMigration(parsedVersion(1, from[0]), parsedVersion(2, to[0]), SqlDialect.MYSQL)
+
+        assertContains(
+            referenced,
+            "SET FOREIGN_KEY_CHECKS=0;\n\nDROP TABLE customers;\n\nRENAME TABLE customers__new TO customers;\n\nSET FOREIGN_KEY_CHECKS=1;"
+        )
+        assertFalse(alone.contains("FOREIGN_KEY_CHECKS"), alone)
+    }
+
+    @Test
+    fun `a generic rebuild warns about the keys that point at the table`() {
+        val orders = "CREATE TABLE orders (id INTEGER PRIMARY KEY, customer_id INTEGER REFERENCES customers(id));"
+
+        val sql = generator.generateMigration(
+            parsedVersion(1, "CREATE TABLE customers (id INTEGER PRIMARY KEY, legacy TEXT);", orders),
+            parsedVersion(2, "CREATE TABLE customers (id INTEGER PRIMARY KEY);", orders)
+        )
+
+        assertContains(sql, "-- WARNING: foreign keys point at customers (orders.customer_id)")
+    }
+
+    private fun assertInOrder(text: String, vararg parts: String) {
+        var from = 0
+        parts.forEach { part ->
+            val at = text.indexOf(part, from)
+            assertTrue(at >= 0, "expected after position $from: $part\n\n$text")
+            from = at + part.length
+        }
+    }
+
     private fun parsedVersion(version: Int, vararg statements: String): SchemaVersion =
         parsed(*statements).copy(version = MigrationVersion.of(version.toLong()), migrationFile = null)
 

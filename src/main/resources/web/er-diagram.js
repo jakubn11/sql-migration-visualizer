@@ -25,6 +25,9 @@
         MIN_ZOOM: 0.3,
         MAX_ZOOM: 3,
         ZOOM_STEP: 1.2,
+        FIT_MARGIN: 40,
+        MAX_EXPORT_SIDE: 16000,
+        MAX_EXPORT_PIXELS: 32000000,
 
         // State
         canvas: null,
@@ -172,7 +175,28 @@
         },
 
         clampZoom: function(zoom) {
-            return Math.max(this.MIN_ZOOM, Math.min(this.MAX_ZOOM, zoom));
+            // A schema too large to fit at MIN_ZOOM can be zoomed out as far as Fit needs.
+            return Math.max(Math.min(this.MIN_ZOOM, this.fitZoom()), Math.min(this.MAX_ZOOM, zoom));
+        },
+
+        // The tables' bounding box with FIT_MARGIN around it, in diagram units.
+        contentBounds: function() {
+            const m = this.FIT_MARGIN;
+            const minX = Math.min(...this.tables.map(t => t.x)) - m;
+            const minY = Math.min(...this.tables.map(t => t.y)) - m;
+            return {
+                x: minX,
+                y: minY,
+                width: Math.max(...this.tables.map(t => t.x + t.width)) + m - minX,
+                height: Math.max(...this.tables.map(t => t.y + t.height)) + m - minY
+            };
+        },
+
+        fitZoom: function() {
+            if (this.tables.length === 0) return 1;
+            const bounds = this.contentBounds();
+            const view = this.viewport();
+            return Math.min(view.width / bounds.width, view.height / bounds.height, 1.2);
         },
 
         updateZoomDisplay: function() {
@@ -274,7 +298,7 @@
             }
             self.resizeHandler = function() {
                 self.resizeCanvas();
-                self.draw();
+                if (self.viewTouched) self.draw(); else self.fitToView();
             };
             window.addEventListener('resize', self.resizeHandler);
         },
@@ -365,21 +389,11 @@
         fitToView: function() {
             if (this.tables.length === 0) return;
 
-            const minX = Math.min(...this.tables.map(t => t.x));
-            const minY = Math.min(...this.tables.map(t => t.y));
-            const maxX = Math.max(...this.tables.map(t => t.x + t.width));
-            const maxY = Math.max(...this.tables.map(t => t.y + t.height));
-
-            const contentWidth = maxX - minX + 80;
-            const contentHeight = maxY - minY + 80;
-
+            const bounds = this.contentBounds();
             const view = this.viewport();
-            const scaleX = view.width / contentWidth;
-            const scaleY = view.height / contentHeight;
-            this.zoom = this.clampZoom(Math.min(scaleX, scaleY, 1.2));
-
-            this.pan.x = view.x + (view.width - contentWidth * this.zoom) / 2 - minX * this.zoom + 40 * this.zoom;
-            this.pan.y = view.y + (view.height - contentHeight * this.zoom) / 2 - minY * this.zoom + 40 * this.zoom;
+            this.zoom = this.fitZoom();
+            this.pan.x = view.x + (view.width - bounds.width * this.zoom) / 2 - bounds.x * this.zoom;
+            this.pan.y = view.y + (view.height - bounds.height * this.zoom) / 2 - bounds.y * this.zoom;
 
             this.updateZoomDisplay();
             this.draw();
@@ -460,8 +474,43 @@
             ctx.restore();
         },
 
+        /**
+         * The whole diagram on a canvas of its own, whatever part of it is on screen: every table
+         * at [scale] pixels per unit, less when that would make an image too large to encode.
+         */
+        renderToCanvas: function(scale) {
+            if (this.tables.length === 0) return null;
+            const bounds = this.contentBounds();
+            const fitted = Math.min(
+                scale,
+                this.MAX_EXPORT_SIDE / Math.max(bounds.width, bounds.height),
+                Math.sqrt(this.MAX_EXPORT_PIXELS / (bounds.width * bounds.height))
+            );
+            const canvas = document.createElement('canvas');
+            canvas.width = Math.round(bounds.width * fitted);
+            canvas.height = Math.round(bounds.height * fitted);
+
+            const onScreen = {
+                ctx: this.ctx, canvasWidth: this.canvasWidth, canvasHeight: this.canvasHeight,
+                pan: this.pan, zoom: this.zoom, hoveredTable: this.hoveredTable, focusedTable: this.focusedTable
+            };
+            Object.assign(this, {
+                ctx: canvas.getContext('2d'), canvasWidth: bounds.width, canvasHeight: bounds.height,
+                pan: { x: -bounds.x, y: -bounds.y }, zoom: 1, hoveredTable: null, focusedTable: null
+            });
+            try {
+                this.ctx.scale(fitted, fitted);
+                this.draw();
+            } finally {
+                Object.assign(this, onScreen);
+            }
+            return { canvas: canvas, scale: fitted };
+        },
+
         drawGrid: function(ctx) {
-            const gridSize = 20 * this.zoom;
+            let gridSize = 20 * this.zoom;
+            // Zoomed far out, thousands of dots would merge into a haze.
+            while (gridSize < 6) gridSize *= 2;
             const offsetX = this.pan.x % gridSize;
             const offsetY = this.pan.y % gridSize;
 

@@ -15,11 +15,9 @@ import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.WriteAction
 import com.intellij.openapi.fileChooser.FileChooser
 import com.intellij.openapi.fileChooser.FileChooserDescriptorFactory
-import com.intellij.openapi.fileEditor.FileDocumentManager
 import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.io.FileUtil
-import com.intellij.openapi.util.text.StringUtil
 import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.vfs.VfsUtil
 import com.intellij.openapi.vfs.VirtualFile
@@ -139,15 +137,20 @@ class JcefBridge(
                 val openAfterSave = params["openAfterSave"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: true
                 requireWithinProject(filePath)
 
-                ApplicationManager.getApplication().invokeLater {
-                    undoableCommand("Save Migration ${File(filePath).name}") {
-                        val virtualFile = writeUtf8FileUndoably(filePath, content)
-                        if (openAfterSave) {
-                            OpenFileDescriptor(project, virtualFile).navigate(true)
-                        }
+                var savedFile: VirtualFile? = null
+                runFileAction(
+                    onSuccess = "__onMigrationSaved",
+                    onFailure = "__onMigrationSaveError",
+                    successArgument = filePath,
+                    afterSuccess = {
+                        savedFile?.takeIf { openAfterSave }?.let { OpenFileDescriptor(project, it).navigate(true) }
+                        schemaChangePromptService.checkPendingSuggestionAfterSave()
+                        onRefreshRequested?.invoke()
                     }
-                    schemaChangePromptService.checkPendingSuggestionAfterSave()
-                    onRefreshRequested?.invoke()
+                ) {
+                    undoableCommand("Save Migration ${File(filePath).name}") {
+                        savedFile = writeUtf8FileUndoably(filePath, content)
+                    }
                 }
                 JBCefJSQuery.Response(filePath)
             } catch (e: Exception) {
@@ -172,13 +175,20 @@ class JcefBridge(
                     val file = dialog.file
                     if (dir != null && file != null) {
                         val dest = File(dir, file)
-                        WriteAction.run<Throwable> {
-                            if (encoding == "base64") {
-                                writeBinaryFile(dest.absolutePath, java.util.Base64.getDecoder().decode(content))
-                            } else {
-                                writeUtf8File(dest.absolutePath, content)
-                            }
-                        }
+                        // The native dialog already showed where the file goes, so only a failure needs a word.
+                        MigrationFileActions.reportOutcome(
+                            action = {
+                                WriteAction.run<Throwable> {
+                                    if (encoding == "base64") {
+                                        writeBinaryFile(dest.absolutePath, java.util.Base64.getDecoder().decode(content))
+                                    } else {
+                                        writeUtf8File(dest.absolutePath, content)
+                                    }
+                                }
+                            },
+                            onSuccess = {},
+                            onFailure = { message -> callPage("__onFileSaveFailed", message) }
+                        )
                     }
                 }
                 JBCefJSQuery.Response("ok")
@@ -219,21 +229,26 @@ class JcefBridge(
                 }
                 val filePath = File(directory, fileName).absolutePath
 
-                ApplicationManager.getApplication().invokeLater {
-                    undoableCommand("Create Migration $fileName") {
-                        val virtualFile = writeUtf8FileUndoably(filePath, content)
+                var createdFile: VirtualFile? = null
+                runFileAction(
+                    onSuccess = "__onMigrationCreated",
+                    onFailure = "__onCreateMigrationError",
+                    successArgument = filePath,
+                    afterSuccess = {
                         settings.rememberMigrationDirectory(directory)
                         settingsState = settings.state
-                        if (settings.state.autoOpenCreatedMigration) {
-                            OpenFileDescriptor(project, virtualFile).navigate(true)
-                        }
+                        createdFile?.takeIf { settings.state.autoOpenCreatedMigration }
+                            ?.let { OpenFileDescriptor(project, it).navigate(true) }
+                        // Re-evaluate the pending suggestion state — the new migration may
+                        // capture the schema changes that were being suggested. Without
+                        // this, the pending card stays until the next explicit save.
+                        schemaChangePromptService.checkPendingSuggestionAfterSave()
+                        onRefreshRequested?.invoke()
                     }
-                    // Re-evaluate the pending suggestion state — the new migration may
-                    // capture the schema changes that were being suggested. Without
-                    // this, the banner and header button stay stuck on "Create
-                    // Suggested Migration" until the next explicit save.
-                    schemaChangePromptService.checkPendingSuggestionAfterSave()
-                    onRefreshRequested?.invoke()
+                ) {
+                    undoableCommand("Create Migration $fileName") {
+                        createdFile = writeUtf8FileUndoably(filePath, content)
+                    }
                 }
                 JBCefJSQuery.Response(filePath)
             } catch (e: Exception) {
@@ -265,19 +280,16 @@ class JcefBridge(
         deleteMigrationQuery.addHandler { filePath ->
             try {
                 requireWithinProject(filePath)
-                ApplicationManager.getApplication().invokeLater {
-                    try {
-                        undoableCommand("Delete Migration ${File(filePath).name}") {
-                            val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
-                                ?: throw IllegalStateException("Migration file not found: $filePath")
-                            MigrationFileActions.delete(project, virtualFile, this@JcefBridge)
-                        }
-                        onRefreshRequested?.invoke()
-                    } catch (e: Exception) {
-                        executeJavaScript(
-                            "window.alert(${("Failed to delete migration: ${e.message ?: "Unknown error"}").asJsStringLiteral()});",
-                            "bridge://delete-error"
-                        )
+                runFileAction(
+                    onSuccess = "__onMigrationDeleted",
+                    onFailure = "__onMigrationDeleteFailed",
+                    successArgument = filePath,
+                    afterSuccess = { onRefreshRequested?.invoke() }
+                ) {
+                    undoableCommand("Delete Migration ${File(filePath).name}") {
+                        val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
+                            ?: throw IllegalStateException("Migration file not found: $filePath")
+                        MigrationFileActions.delete(project, virtualFile, this@JcefBridge)
                     }
                 }
                 JBCefJSQuery.Response("ok")
@@ -291,19 +303,16 @@ class JcefBridge(
             try {
                 requireWithinProject(filePath)
                 val newVersion = MigrationFileNaming.nextFreeVersion(schemaVersions.map { it.version })
-                ApplicationManager.getApplication().invokeLater {
-                    try {
-                        undoableCommand("Renumber Migration ${File(filePath).name}") {
-                            val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
-                                ?: throw IllegalStateException("Migration file not found: $filePath")
-                            MigrationFileActions.renumber(virtualFile, newVersion, this@JcefBridge)
-                        }
-                        onRefreshRequested?.invoke()
-                    } catch (e: Exception) {
-                        executeJavaScript(
-                            "window.alert(${("Failed to renumber migration: ${e.message ?: "Unknown error"}").asJsStringLiteral()});",
-                            "bridge://renumber-error"
-                        )
+                runFileAction(
+                    onSuccess = "__onMigrationRenumbered",
+                    onFailure = "__onMigrationRenumberFailed",
+                    successArgument = filePath,
+                    afterSuccess = { onRefreshRequested?.invoke() }
+                ) {
+                    undoableCommand("Renumber Migration ${File(filePath).name}") {
+                        val virtualFile = LocalFileSystem.getInstance().refreshAndFindFileByPath(filePath)
+                            ?: throw IllegalStateException("Migration file not found: $filePath")
+                        MigrationFileActions.renumber(virtualFile, newVersion, this@JcefBridge)
                     }
                 }
                 JBCefJSQuery.Response("ok")
@@ -405,15 +414,15 @@ class JcefBridge(
             "function(errCode, errMsg) { console.error('[Bridge] Generate migration error:', errMsg); }"
         )
         val saveMigrationJs = saveMigrationQuery.inject("json",
-            "function(response) { console.log('[Bridge] Migration saved'); window.__onMigrationSaved && window.__onMigrationSaved(response); }",
+            "function(response) { console.log('[Bridge] Migration save queued'); }",
             "function(errCode, errMsg) { console.error('[Bridge] Save migration error:', errMsg); window.__onMigrationSaveError && window.__onMigrationSaveError(errMsg); }"
         )
         val saveFileJs = saveFileQuery.inject("json",
             "function(response) { console.log('[Bridge] File saved'); }",
-            "function(errCode, errMsg) { console.error('[Bridge] Save file error:', errMsg); }"
+            "function(errCode, errMsg) { console.error('[Bridge] Save file error:', errMsg); window.__onFileSaveFailed && window.__onFileSaveFailed(errMsg); }"
         )
         val createMigrationJs = createMigrationQuery.inject("json",
-            "function(response) { window.__onMigrationCreated && window.__onMigrationCreated(response); }",
+            "function(response) { console.log('[Bridge] Migration create queued'); }",
             "function(errCode, errMsg) { console.error('[Bridge] Create migration error:', errMsg); window.__onCreateMigrationError && window.__onCreateMigrationError(errMsg); }"
         )
         val browseDirectoryJs = browseDirectoryQuery.inject("currentDir",
@@ -421,12 +430,12 @@ class JcefBridge(
             "function(errCode, errMsg) { console.error('[Bridge] Browse directory error:', errMsg); }"
         )
         val deleteMigrationJs = deleteMigrationQuery.inject("filePath",
-            "function(response) { console.log('[Bridge] Migration deleted'); window.__onMigrationDeleted && window.__onMigrationDeleted(filePath); }",
-            "function(errCode, errMsg) { console.error('[Bridge] Delete migration error:', errMsg); }"
+            "function(response) { console.log('[Bridge] Migration delete queued'); }",
+            "function(errCode, errMsg) { console.error('[Bridge] Delete migration error:', errMsg); window.__onMigrationDeleteFailed && window.__onMigrationDeleteFailed(errMsg); }"
         )
         val renumberMigrationJs = renumberMigrationQuery.inject("filePath",
-            "function(response) { console.log('[Bridge] Migration renumbered'); window.__onMigrationRenumbered && window.__onMigrationRenumbered(filePath); }",
-            "function(errCode, errMsg) { console.error('[Bridge] Renumber migration error:', errMsg); }"
+            "function(response) { console.log('[Bridge] Migration renumber queued'); }",
+            "function(errCode, errMsg) { console.error('[Bridge] Renumber migration error:', errMsg); window.__onMigrationRenumberFailed && window.__onMigrationRenumberFailed(errMsg); }"
         )
         val saveErLayoutJs = saveErLayoutQuery.inject("json",
             "function(response) { console.log('[Bridge] ER layout saved'); }",
@@ -644,26 +653,44 @@ class JcefBridge(
     private fun undoableCommand(name: String, action: () -> Unit) =
         MigrationFileActions.undoableCommand(project, name, action)
 
-    /**
-     * Writes through the file's document rather than straight to disk, which is what
-     * makes the change undoable (and keeps an open editor in step). The document wants
-     * `\n` line breaks; the file's own separator is restored when it is saved.
-     */
+    /** Writes [content] to the file at [filePath], creating it if needed. Call inside [undoableCommand]. */
     private fun writeUtf8FileUndoably(filePath: String, content: String): VirtualFile {
         val ioFile = File(filePath)
         val parentPath = ioFile.parent ?: throw IllegalArgumentException("Parent directory not found for $filePath")
         val parentDir = VfsUtil.createDirectoryIfMissing(parentPath)
             ?: throw IllegalStateException("Unable to create directory $parentPath")
         val virtualFile = parentDir.findChild(ioFile.name) ?: parentDir.createChildData(this, ioFile.name)
-        val documentManager = FileDocumentManager.getInstance()
-        val document = documentManager.getDocument(virtualFile)
-        if (document == null) {
-            VfsUtil.saveText(virtualFile, content)
-            return virtualFile
-        }
-        document.setText(StringUtil.convertLineSeparators(content))
-        documentManager.saveDocument(document)
+        MigrationFileActions.write(virtualFile, content)
         return virtualFile
+    }
+
+    /**
+     * Runs a file action on the EDT, where writes have to happen, and calls back the page once its
+     * outcome is known: `window.<onSuccess>([successArgument])` or `window.<onFailure>(message)`.
+     * The query itself has long returned by then, so its own response says nothing about the write.
+     */
+    private fun runFileAction(
+        onSuccess: String,
+        onFailure: String,
+        successArgument: String,
+        afterSuccess: () -> Unit = {},
+        action: () -> Unit
+    ) {
+        ApplicationManager.getApplication().invokeLater {
+            if (project.isDisposed) return@invokeLater
+            MigrationFileActions.reportOutcome(
+                action,
+                onSuccess = {
+                    callPage(onSuccess, successArgument)
+                    afterSuccess()
+                },
+                onFailure = { message -> callPage(onFailure, message) }
+            )
+        }
+    }
+
+    private fun callPage(callback: String, argument: String) {
+        executeJavaScript("window.$callback && window.$callback(${argument.asJsStringLiteral()});", "bridge://file-action")
     }
 
     private fun writeUtf8File(filePath: String, content: String): VirtualFile {

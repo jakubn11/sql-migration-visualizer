@@ -146,7 +146,9 @@
 
             this.renderContext();
             this.resizeVersionInput();
-            modal.style.display = 'flex';
+            window.AppUi.openDialog('create-migration-modal', {
+                onEscape: function() { CreateMigrationModule.requestClose(); }
+            });
             // The SQL textarea has zero offsetWidth while the modal is hidden,
             // which makes the mirror element wrap character-by-character and
             // produces an inflated height. Resize after the browser has laid
@@ -170,7 +172,7 @@
 
         closeModal: function() {
             this.setSubmitting(false);
-            document.getElementById('create-migration-modal').style.display = 'none';
+            window.AppUi.closeDialog('create-migration-modal');
             this.hideSuggestions();
         },
 
@@ -666,7 +668,7 @@
                     createButton.dataset.defaultHtml = createButton.innerHTML;
                 }
                 createButton.disabled = isSubmitting;
-                createButton.innerHTML = isSubmitting ? 'Creating...' : createButton.dataset.defaultHtml;
+                createButton.innerHTML = isSubmitting ? document.getElementById('create-migration-modal').dataset.mode === 'edit' ? 'Saving...' : 'Creating...' : createButton.dataset.defaultHtml;
             }
         },
 
@@ -916,21 +918,4 @@
     };
 
     window.CreateMigrationModule = CreateMigrationModule;
-
-    document.addEventListener('keydown', function(event) {
-        if (event.key !== 'Escape') return;
-        // The SQL editor's own Escape handler preventDefaults when it dismisses
-        // autocomplete suggestions, so skip closing the modal in that case.
-        if (event.defaultPrevented) return;
-
-        var modal = document.getElementById('create-migration-modal');
-        if (!modal || modal.style.display === 'none') return;
-
-        // If the confirm dialog is already on top of the modal, let it handle Escape.
-        var confirmModal = document.getElementById('confirm-modal');
-        if (confirmModal && confirmModal.style.display !== 'none') return;
-
-        event.preventDefault();
-        CreateMigrationModule.requestClose();
-    });
 })();

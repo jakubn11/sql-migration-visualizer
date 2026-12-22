@@ -79,6 +79,35 @@ class SqlParserTest {
     }
 
     @Test
+    fun `data statements are listed apart from schema and session statements`() {
+        val migration = MigrationFile(
+            version = MigrationVersion.of(1),
+            filePath = "/tmp/1.sql",
+            fileName = "1.sql",
+            statements = listOf(
+                "BEGIN",
+                "SET search_path TO app",
+                "CREATE TABLE users (id INTEGER)",
+                "CREATE VIEW all_users AS SELECT * FROM users",
+                "UPDATE users\n   SET id = 2",
+                "insert into users values (1)",
+                "SELECT setval('users_id_seq', 10)",
+                "PRAGMA foreign_keys=ON",
+                "COMMIT"
+            ),
+            rawContent = ""
+        )
+
+        val summary = parser.buildSchemaTimeline(emptyList(), listOf(migration)).last().changesSummary
+
+        assertEquals(
+            listOf("UPDATE users SET id = 2", "insert into users values (1)", "SELECT setval('users_id_seq', 10)"),
+            summary?.dataStatements
+        )
+        assertEquals(listOf("CREATE VIEW all_users AS SELECT * FROM users"), summary?.unmodeledStatements)
+    }
+
+    @Test
     fun `a long unmodeled statement is cut to one readable line`() {
         val longView = "CREATE VIEW report AS SELECT " + (1..40).joinToString(", ") { "column_$it" } + " FROM t"
         val migration = MigrationFile(

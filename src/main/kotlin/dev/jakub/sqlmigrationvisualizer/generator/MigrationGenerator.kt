@@ -30,7 +30,8 @@ class MigrationGenerator {
         val remainingTo = to.tables.toMutableMap()
         val comparableTables = mutableListOf<Pair<TableSchema, TableSchema>>()
 
-        detectTableRenames(remainingFrom, remainingTo).forEach { (oldName, newName) ->
+        val tableRenames = detectTableRenames(remainingFrom, remainingTo)
+        tableRenames.forEach { (oldName, newName) ->
             val fromTable = remainingFrom.remove(oldName) ?: return@forEach
             val toTable = remainingTo.remove(newName) ?: return@forEach
             statements.add(renderRenameTable(oldName, newName, dialect))
@@ -47,11 +48,27 @@ class MigrationGenerator {
         // table's key to an existing table that changes here waits until after those changes (the
         // change may add the column, or rebuild and drop the table), as does a key that closes a
         // cycle. SQLite keeps both inline: it can't add a key later.
-        val tableChanges = comparableTables.map { (fromTable, toTable) -> generateTableChanges(fromTable, toTable, dialect) }
-        val changedTables = comparableTables.zip(tableChanges)
-            .filter { (_, changes) -> changes.isNotEmpty() }
+        val inPlaceChanges = comparableTables.map { (fromTable, toTable) -> generateInPlaceChanges(fromTable, toTable, dialect) }
+        val changedTables = comparableTables.zip(inPlaceChanges)
+            .filter { (_, changes) -> changes == null || changes.isNotEmpty() }
             .map { (tables, _) -> tables.second.name.lowercase() }
             .toSet()
+        val rebuiltTables = comparableTables.zip(inPlaceChanges)
+            .filter { (_, changes) -> changes == null }
+            .map { (tables, _) -> tables.second.name.lowercase() }
+            .toSet()
+        val tableChanges = comparableTables.zip(inPlaceChanges).map { (tables, changes) ->
+            val (fromTable, toTable) = tables
+            changes ?: generateRebuildPlan(
+                fromTable,
+                toTable,
+                detectColumnRenames(fromTable, toTable),
+                dialect,
+                incomingKeys = keysPointingAt(toTable.name, comparableTables, remainingFrom.values),
+                // PostgreSQL adds these once every table is in its final shape, see below.
+                skipForeignKeys = if (dialect == SqlDialect.POSTGRESQL) keysInto(changedTables, toTable) else emptySet()
+            )
+        }
         val createOrder = orderByForeignKeys(remainingTo)
         val deferredKeys = if (dialect == SqlDialect.SQLITE) emptyList() else {
             val referencesChangedTable = createOrder.names.flatMap { name ->
@@ -67,7 +84,33 @@ class MigrationGenerator {
             statements.add(withWarning(unmodeledWarning(table), generateCreateTable(table, dialect, skipForeignKeys = skipped)))
         }
 
+        // PostgreSQL refuses to drop a table while another one's key points at it, so those keys
+        // come off before the rebuilds and go back on after them, as do a rebuilt table's own keys
+        // to tables that change here (itself included).
+        if (dialect == SqlDialect.POSTGRESQL) {
+            val oldNames = tableRenames.associate { (oldName, newName) -> newName to oldName }
+            (comparableTables.map { it.first } + remainingFrom.values).forEach { table ->
+                keysInto(rebuiltTables, table)
+                    .map { table.foreignKeys[it] }
+                    .filterNot { it.referencedTable.equals(table.name, ignoreCase = true) }
+                    .forEach { statements += renderDropForeignKey(table.name, oldNames[table.name] ?: table.name, it) }
+            }
+        }
+
         tableChanges.forEach { statements += it }
+
+        if (dialect == SqlDialect.POSTGRESQL) {
+            comparableTables.forEach { (_, table) ->
+                val targets = if (table.name.lowercase() in rebuiltTables) changedTables else rebuiltTables
+                keysInto(targets, table).map { table.foreignKeys[it] }.forEach { fk ->
+                    val name = fk.constraintName ?: postgresForeignKeyName(table.name, fk)
+                    statements += withWarning(
+                        lostKeyActionsWarning(table, fk),
+                        "ALTER TABLE ${quote(table.name, dialect)} ADD ${renderForeignKey(fk.copy(constraintName = name), dialect)};"
+                    )
+                }
+            }
+        }
 
         deferredKeys.forEach { (name, index) ->
             val table = remainingTo.getValue(name)
@@ -101,11 +144,65 @@ class MigrationGenerator {
         return SchemaRenames(tables, columns)
     }
 
-    private fun generateTableChanges(
+    /** Indexes of [table]'s foreign keys that point at one of [targets] (lowercase table names). */
+    private fun keysInto(targets: Set<String>, table: TableSchema): Set<Int> =
+        table.foreignKeys.indices.filter { table.foreignKeys[it].referencedTable.lowercase() in targets }.toSet()
+
+    /**
+     * Every key that can point at [target] while it is rebuilt, as `table.column`: those of the tables
+     * that stay, before and after this migration, and of the tables it drops at the end.
+     */
+    private fun keysPointingAt(
+        target: String,
+        stayingTables: List<Pair<TableSchema, TableSchema>>,
+        droppedTables: Collection<TableSchema>
+    ): List<String> =
+        (stayingTables.flatMap { it.toList() } + droppedTables).flatMap { table ->
+            table.foreignKeys
+                .filter { it.referencedTable.equals(target, ignoreCase = true) }
+                .map { "${table.name}.${it.columns.joinToString(", ")}" }
+        }.distinct()
+
+    private fun renderDropForeignKey(tableName: String, originalTableName: String, fk: ForeignKey): String {
+        val dialect = SqlDialect.POSTGRESQL
+        val name = fk.constraintName ?: postgresForeignKeyName(originalTableName, fk)
+        val statement = "ALTER TABLE ${quote(tableName, dialect)} DROP CONSTRAINT ${quote(name, dialect)};"
+        if (fk.constraintName != null) return statement
+        return "-- The key on $tableName (${fk.columns.joinToString(", ")}) has no name in your migrations. $name is the name " +
+            "PostgreSQL gives it by default; check it before running this.\n$statement"
+    }
+
+    /** The name PostgreSQL gives an unnamed foreign key: `<table>_<columns>_fkey`, cut to 63 characters. */
+    private fun postgresForeignKeyName(tableName: String, fk: ForeignKey): String {
+        var table = tableName.substringAfterLast('.')
+        var columns = fk.columns.joinToString("_").take(POSTGRES_MAX_NAME_LENGTH)
+        while (table.length + columns.length + "__fkey".length > POSTGRES_MAX_NAME_LENGTH) {
+            if (table.length > columns.length) table = table.dropLast(1) else columns = columns.dropLast(1)
+        }
+        return "${table}_${columns}_fkey"
+    }
+
+    /** Warns above a key that is added back without the `ON DELETE …` its definition had. */
+    private fun lostKeyActionsWarning(table: TableSchema, fk: ForeignKey): String? {
+        val columns = fk.columns.map { it.lowercase() }
+        val onColumn = table.columns
+            .filter { columns == listOf(it.name.lowercase()) }
+            .mapNotNull { column ->
+                column.unmodeledConstraints?.takeIf { KEY_ACTION_PATTERN.containsMatchIn(it) }?.let { "${column.name}: $it" }
+            }
+        val onTable = table.unmodeledConstraints.filter { definition ->
+            val key = FOREIGN_KEY_COLUMNS_PATTERN.find(definition) ?: return@filter false
+            key.groupValues[1].split(',').map { it.trim().trim('"', '`', '[', ']').lowercase() } == columns
+        }
+        return leftOutWarning(table, onColumn + onTable)
+    }
+
+    /** The statements that change [fromTable] into [toTable] where it stands, or null when it has to be rebuilt. */
+    private fun generateInPlaceChanges(
         fromTable: TableSchema,
         toTable: TableSchema,
         dialect: SqlDialect
-    ): List<String> {
+    ): List<String>? {
         val renamePairs = detectColumnRenames(fromTable, toTable)
         val renamedSources = renamePairs.keys
         val renamedTargets = renamePairs.values.toSet()
@@ -145,7 +242,7 @@ class MigrationGenerator {
             }
         }
 
-        return generateRebuildPlan(fromTable, toTable, renamePairs, dialect)
+        return null
     }
 
     private fun generateColumnAlterStatements(
@@ -201,7 +298,9 @@ class MigrationGenerator {
         fromTable: TableSchema,
         toTable: TableSchema,
         renamePairs: Map<String, String>,
-        dialect: SqlDialect
+        dialect: SqlDialect,
+        incomingKeys: List<String>,
+        skipForeignKeys: Set<Int>
     ): List<String> {
         val statements = mutableListOf<String>()
         val tempTableName = "${toTable.name}__new"
@@ -246,6 +345,11 @@ class MigrationGenerator {
             statements += "PRAGMA foreign_keys=OFF;"
             statements += "BEGIN TRANSACTION;"
         }
+        if (dialect == SqlDialect.GENERIC && incomingKeys.isNotEmpty()) {
+            statements += "-- WARNING: foreign keys point at ${fromTable.name} (${incomingKeys.joinToString("; ")}), and most databases " +
+                "refuse to drop a table while one does. Drop those keys before the DROP TABLE and add them back after the rename, " +
+                "or choose your database under Preferred generator dialect in the settings."
+        }
         // MySQL wants a foreign key's name unique in the whole database, and the old table
         // still holds it while the new one is created.
         val keepsForeignKeyNames = dialect != SqlDialect.MYSQL
@@ -258,7 +362,18 @@ class MigrationGenerator {
         }
         statements += withWarning(
             unmodeledWarning(toTable, alsoLeftOut = droppedForeignKeyNames),
-            generateCreateTable(toTable.copy(name = tempTableName), dialect, keepsForeignKeyNames)
+            generateCreateTable(
+                toTable.copy(
+                    name = tempTableName,
+                    // Unnamed, PostgreSQL would name a key after the temporary table for good.
+                    foreignKeys = if (dialect != SqlDialect.POSTGRESQL) toTable.foreignKeys else toTable.foreignKeys.map {
+                        it.copy(constraintName = it.constraintName ?: postgresForeignKeyName(toTable.name, it))
+                    }
+                ),
+                dialect,
+                keepsForeignKeyNames,
+                skipForeignKeys
+            )
         )
 
         if (sharedColumns.isNotEmpty()) {
@@ -269,8 +384,12 @@ class MigrationGenerator {
         }
 
         statements += notes
+        // With the checks off MySQL drops a table that keys point at, and they hold for the new table once it has the name.
+        val pausesKeyChecks = dialect == SqlDialect.MYSQL && incomingKeys.isNotEmpty()
+        if (pausesKeyChecks) statements += "SET FOREIGN_KEY_CHECKS=0;"
         statements += "DROP TABLE ${quote(fromTable.name, dialect)};"
         statements += renderRenameTable(tempTableName, toTable.name, dialect)
+        if (pausesKeyChecks) statements += "SET FOREIGN_KEY_CHECKS=1;"
         if (dialect == SqlDialect.SQLITE) {
             statements += "COMMIT;"
             statements += "PRAGMA foreign_keys=ON;"
@@ -315,6 +434,10 @@ class MigrationGenerator {
         val leftOut = columns.mapNotNull { column -> column.unmodeledConstraints?.let { "${column.name}: $it" } } +
             (if (tableLevel) table.unmodeledConstraints else emptyList()) +
             alsoLeftOut
+        return leftOutWarning(table, leftOut)
+    }
+
+    private fun leftOutWarning(table: TableSchema, leftOut: List<String>): String? {
         if (leftOut.isEmpty()) return null
         return buildString {
             append("-- WARNING: the statement below leaves out parts of ${table.name} that this draft cannot write. ")
@@ -482,8 +605,11 @@ class MigrationGenerator {
             ?.let { "CONSTRAINT ${quote(it, dialect)} " }
             .orEmpty()
         val columns = fk.columns.joinToString(", ") { quote(it, dialect) }
-        val referencedColumns = fk.referencedColumns.joinToString(", ") { quote(it, dialect) }
-        return "${name}FOREIGN KEY ($columns) REFERENCES ${quote(fk.referencedTable, dialect)}($referencedColumns)"
+        val referencedColumns = fk.referencedColumns
+            .takeIf { it.isNotEmpty() }
+            ?.joinToString(", ", "(", ")") { quote(it, dialect) }
+            .orEmpty()
+        return "${name}FOREIGN KEY ($columns) REFERENCES ${quote(fk.referencedTable, dialect)}$referencedColumns"
     }
 
     private class TableOrder(val names: List<String>, val deferred: List<Pair<String, Int>>)
@@ -522,6 +648,9 @@ class MigrationGenerator {
     private companion object {
         val BARE_IDENTIFIER = Regex("""[A-Za-z_][A-Za-z0-9_$]*""")
         val LINE_BREAKS = Regex("""[\r\n]+""")
+        const val POSTGRES_MAX_NAME_LENGTH = 63
+        val KEY_ACTION_PATTERN = Regex("""\b(?:ON\s+(?:DELETE|UPDATE)|MATCH|DEFERRABLE|INITIALLY)\b""", RegexOption.IGNORE_CASE)
+        val FOREIGN_KEY_COLUMNS_PATTERN = Regex("""\bFOREIGN\s+KEY\s*\(([^)]+)\)""", RegexOption.IGNORE_CASE)
 
         // Reserved in PostgreSQL and in standard SQL: a table or column can only carry
         // one of these names if its definition quoted it, so quoting it back is exact.
