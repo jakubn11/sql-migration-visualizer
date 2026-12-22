@@ -11,6 +11,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MigrationGeneratorTest {
 
@@ -375,6 +376,47 @@ class MigrationGeneratorTest {
         assertContains(mysql, "    FOREIGN KEY (org_id) REFERENCES orgs(id)")
         assertFalse(mysql.contains("CONSTRAINT fk_users_org"))
         assertContains(postgres, "    CONSTRAINT fk_users_org FOREIGN KEY (org_id) REFERENCES orgs(id)")
+    }
+
+    @Test
+    fun `creates referenced tables first and drops them last`() {
+        val tables = parsed(
+            "CREATE TABLE accounts (id INTEGER PRIMARY KEY, org_id INTEGER REFERENCES orgs(id));",
+            "CREATE TABLE orgs (id INTEGER PRIMARY KEY);"
+        ).tables
+        val empty = SchemaVersion(MigrationVersion.of(1), emptyMap(), null)
+        val full = SchemaVersion(MigrationVersion.of(2), tables, null)
+
+        val create = generator.generateMigration(empty, full)
+        val drop = generator.generateMigration(full, empty)
+
+        assertTrue(create.indexOf("CREATE TABLE orgs") < create.indexOf("CREATE TABLE accounts"))
+        assertTrue(drop.indexOf("DROP TABLE IF EXISTS accounts") < drop.indexOf("DROP TABLE IF EXISTS orgs"))
+    }
+
+    @Test
+    fun `adds a key that closes a cycle after both tables exist`() {
+        val a = TableSchema(
+            name = "a",
+            columns = listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true), ColumnDef("b_id", "INTEGER")),
+            primaryKey = listOf("id"),
+            foreignKeys = listOf(ForeignKey(listOf("b_id"), "b", listOf("id")))
+        )
+        val b = TableSchema(
+            name = "b",
+            columns = listOf(ColumnDef("id", "INTEGER", nullable = false, isPrimaryKey = true), ColumnDef("a_id", "INTEGER")),
+            primaryKey = listOf("id"),
+            foreignKeys = listOf(ForeignKey(listOf("a_id"), "a", listOf("id")))
+        )
+        val sql = generator.generateMigration(
+            SchemaVersion(MigrationVersion.of(1), emptyMap(), null),
+            SchemaVersion(MigrationVersion.of(2), mapOf("a" to a, "b" to b), null),
+            SqlDialect.POSTGRESQL
+        )
+
+        assertTrue(sql.indexOf("CREATE TABLE b") < sql.indexOf("CREATE TABLE a"))
+        assertContains(sql, "ALTER TABLE b ADD FOREIGN KEY (a_id) REFERENCES a(id);")
+        assertEquals(1, Regex("REFERENCES a\\(id\\)").findAll(sql).count())
     }
 
     private fun parsed(vararg statements: String): SchemaVersion =

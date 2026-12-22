@@ -3508,8 +3508,16 @@ code {
     color: var(--bg-secondary);
 }
 
+/* The selected tab is filled with --text-primary, which a tinted badge doesn't stand out on: fill it solid. */
 #dock .tab.active .badge {
+    background: var(--color-error);
+    color: var(--text-inverse);
     box-shadow: 0 0 0 2px var(--text-primary);
+}
+
+#dock .tab.active .badge.badge-warning {
+    background: var(--color-warning);
+    color: var(--text-inverse);
 }
 
 .dock-divider {

@@ -47,11 +47,19 @@ class MigrationGenerator {
             statements += generateTableChanges(fromTable, toTable, dialect)
         }
 
-        remainingTo.toSortedMap().forEach { (_, table) ->
-            statements.add(withWarning(unmodeledWarning(table), generateCreateTable(table, dialect)))
+        val createOrder = orderByForeignKeys(remainingTo)
+        val deferredKeys = if (dialect == SqlDialect.SQLITE) emptySet() else createOrder.deferred
+        createOrder.names.forEach { name ->
+            val table = remainingTo.getValue(name)
+            val skipped = deferredKeys.filter { it.first == name }.map { it.second }.toSet()
+            statements.add(withWarning(unmodeledWarning(table), generateCreateTable(table, dialect, skipForeignKeys = skipped)))
+        }
+        deferredKeys.forEach { (name, index) ->
+            val table = remainingTo.getValue(name)
+            statements.add("ALTER TABLE ${quote(table.name, dialect)} ADD ${renderForeignKey(table.foreignKeys[index], dialect)};")
         }
 
-        remainingFrom.toSortedMap().forEach { (name, _) ->
+        orderByForeignKeys(remainingFrom).names.asReversed().forEach { name ->
             statements.add("DROP TABLE IF EXISTS ${quote(name, dialect)};")
         }
 
@@ -428,7 +436,8 @@ class MigrationGenerator {
     private fun generateCreateTable(
         table: TableSchema,
         dialect: SqlDialect,
-        keepForeignKeyNames: Boolean = true
+        keepForeignKeyNames: Boolean = true,
+        skipForeignKeys: Set<Int> = emptySet()
     ): String {
         val sb = StringBuilder()
         sb.append("CREATE TABLE ${quote(table.name, dialect)} (\n")
@@ -443,19 +452,56 @@ class MigrationGenerator {
             lines.add("    PRIMARY KEY (${table.primaryKey.joinToString(", ") { quote(it, dialect) }})")
         }
 
-        for (fk in table.foreignKeys) {
-            val name = fk.constraintName
-                ?.takeIf { keepForeignKeyNames }
-                ?.let { "CONSTRAINT ${quote(it, dialect)} " }
-                .orEmpty()
-            val columns = fk.columns.joinToString(", ") { quote(it, dialect) }
-            val referencedColumns = fk.referencedColumns.joinToString(", ") { quote(it, dialect) }
-            lines.add("    ${name}FOREIGN KEY ($columns) REFERENCES ${quote(fk.referencedTable, dialect)}($referencedColumns)")
+        table.foreignKeys.forEachIndexed { index, fk ->
+            if (index !in skipForeignKeys) lines.add("    ${renderForeignKey(fk, dialect, keepForeignKeyNames)}")
         }
 
         sb.append(lines.joinToString(",\n"))
         sb.append("\n);")
         return sb.toString()
+    }
+
+    private fun renderForeignKey(fk: ForeignKey, dialect: SqlDialect, keepName: Boolean = true): String {
+        val name = fk.constraintName
+            ?.takeIf { keepName }
+            ?.let { "CONSTRAINT ${quote(it, dialect)} " }
+            .orEmpty()
+        val columns = fk.columns.joinToString(", ") { quote(it, dialect) }
+        val referencedColumns = fk.referencedColumns.joinToString(", ") { quote(it, dialect) }
+        return "${name}FOREIGN KEY ($columns) REFERENCES ${quote(fk.referencedTable, dialect)}($referencedColumns)"
+    }
+
+    private class TableOrder(val names: List<String>, val deferred: List<Pair<String, Int>>)
+
+    /**
+     * Referenced tables before the tables that point at them, ties alphabetical. A key that
+     * closes a cycle can't be satisfied by any order: it is listed in [TableOrder.deferred]
+     * as (table, key index) so the caller can add it once both tables exist.
+     */
+    private fun orderByForeignKeys(tables: Map<String, TableSchema>): TableOrder {
+        val byLowerName = tables.keys.associateBy { it.lowercase() }
+        val visiting = mutableSetOf<String>()
+        val done = mutableSetOf<String>()
+        val ordered = mutableListOf<String>()
+        val deferred = mutableListOf<Pair<String, Int>>()
+
+        fun visit(name: String) {
+            visiting += name
+            tables.getValue(name).foreignKeys.forEachIndexed { index, fk ->
+                val target = byLowerName[fk.referencedTable.lowercase()] ?: return@forEachIndexed
+                when {
+                    target == name || target in done -> Unit
+                    target in visiting -> deferred += name to index
+                    else -> visit(target)
+                }
+            }
+            visiting -= name
+            done += name
+            ordered += name
+        }
+
+        tables.keys.sorted().forEach { if (it !in done) visit(it) }
+        return TableOrder(ordered, deferred)
     }
 
     private companion object {

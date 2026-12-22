@@ -8,6 +8,19 @@
 (function() {
     'use strict';
 
+    // Text cut with an ellipsis to fit maxWidth in the context's current font.
+    function fitText(ctx, text, maxWidth) {
+        const value = String(text == null ? '' : text);
+        if (ctx.measureText(value).width <= maxWidth) return value;
+        let low = 0;
+        let high = value.length;
+        while (low < high) {
+            const mid = Math.ceil((low + high) / 2);
+            if (ctx.measureText(value.slice(0, mid) + '\u2026').width <= maxWidth) low = mid; else high = mid - 1;
+        }
+        return low > 0 ? value.slice(0, low) + '\u2026' : '\u2026';
+    }
+
     const ERDiagramModule = {
         MIN_ZOOM: 0.3,
         MAX_ZOOM: 3,
@@ -20,6 +33,7 @@
         relationships: [],
         pan: { x: 0, y: 0 },
         zoom: 1,
+        viewTouched: false,
         panning: false,
         panStart: { x: 0, y: 0 },
         hoveredTable: null,
@@ -103,6 +117,12 @@
             }
         },
 
+        // Re-read the theme's colours and repaint, for a theme switch in the IDE.
+        applyTheme: function() {
+            this.colors = this.getThemeColors();
+            if (this.ctx && this.tables.length > 0) this.draw();
+        },
+
         resizeCanvas: function() {
             // Read the canvas's own CSS-laid-out size, not the parent's bounding
             // rect. The parent rect can include scrollbar space and stale
@@ -135,7 +155,7 @@
             this.insets = next;
             if (changed && this.ctx && this.tables.length > 0) {
                 this.resizeCanvas();
-                this.fitToView();
+                if (this.viewTouched) this.draw(); else this.fitToView();
             }
         },
 
@@ -169,6 +189,7 @@
                 return;
             }
 
+            this.viewTouched = true;
             this.pan.x = anchorX - (anchorX - this.pan.x) * (clampedZoom / this.zoom);
             this.pan.y = anchorY - (anchorY - this.pan.y) * (clampedZoom / this.zoom);
             this.zoom = clampedZoom;
@@ -201,6 +222,7 @@
 
             canvas.onmousemove = function(e) {
                 if (self.panning) {
+                    self.viewTouched = true;
                     self.pan.x = e.clientX - self.panStart.x;
                     self.pan.y = e.clientY - self.panStart.y;
                     self.draw();
@@ -242,6 +264,7 @@
 
             // Fit to view button
             document.getElementById('btn-er-reset').onclick = function() {
+                self.viewTouched = false;
                 self.fitToView();
             };
 
@@ -318,10 +341,9 @@
                 });
             });
 
-            // Pan/zoom aren't persisted, so always center the viewport on the
-            // tables — otherwise after a fresh load the initial pan = {0, 0}
-            // leaves stored table layouts visible only in the top-left corner.
-            this.fitToView();
+            // Centre the tables until the user pans or zooms; after that a refresh or
+            // another migration keeps their view, and Fit hands it back.
+            if (!this.viewTouched) this.fitToView();
         },
 
         findRelationships: function(schema) {
@@ -543,6 +565,7 @@
             ctx.lineWidth = isHovered || markColor ? 2 : 1;
             ctx.stroke();
 
+            let tagWidth = 0;
             if (markColor) {
                 const tag = mark === 'added' ? 'new' : 'changed';
                 ctx.font = '600 10px Inter, sans-serif';
@@ -550,6 +573,7 @@
                 ctx.textAlign = 'right';
                 ctx.textBaseline = 'middle';
                 ctx.fillText(tag, x + w - 10, y + table.headerHeight / 2);
+                tagWidth = ctx.measureText(tag).width + 8;
                 ctx.textAlign = 'left';
             }
 
@@ -557,25 +581,35 @@
             ctx.font = 'bold 12px Inter, sans-serif';
             ctx.fillStyle = isHovered ? c.accent : c.text;
             ctx.textBaseline = 'middle';
-            ctx.fillText(table.name, x + 10, y + table.headerHeight / 2);
+            ctx.fillText(fitText(ctx, table.name, w - 20 - tagWidth), x + 10, y + table.headerHeight / 2);
 
             // Columns
             for (let i = 0; i < table.columns.length; i++) {
                 const col = table.columns[i];
                 const cy = y + table.headerHeight + table.bodyPaddingY + i * table.rowHeight + table.rowHeight / 2;
 
-                // Column name
+                // When a row is too long, the type keeps at least 45% of it and the name and its badges the rest.
+                var isPk = col.isPrimaryKey || (table.primaryKey && table.primaryKey.includes(col.name));
+                const isFk = table.foreignKeys.some(fk => fk.columns.includes(col.name));
+                const inner = w - 20;
+                ctx.font = 'bold 8px Inter, sans-serif';
+                const badgesWidth = (isPk ? ctx.measureText('PK').width + 6 : 0) + (isFk ? ctx.measureText('FK').width + 6 : 0);
                 ctx.font = '11px "JetBrains Mono", monospace';
+                const nameFullWidth = ctx.measureText(col.name).width;
+                const typeText = fitText(ctx, col.type, Math.max(inner * 0.45, inner - nameFullWidth - badgesWidth - 16));
+                const typeWidth = ctx.measureText(typeText).width;
+                const nameText = fitText(ctx, col.name, Math.max(24, inner - typeWidth - badgesWidth - 16));
+
+                // Column name
                 ctx.fillStyle = c.text;
                 ctx.textAlign = 'left';
-                ctx.fillText(col.name, x + 10, cy);
+                ctx.fillText(nameText, x + 10, cy);
 
                 // Measure column name width for badge positioning
-                var colNameWidth = ctx.measureText(col.name).width;
+                var colNameWidth = ctx.measureText(nameText).width;
                 var badgeX = x + 10 + colNameWidth + 8;
 
                 // PK indicator
-                var isPk = col.isPrimaryKey || (table.primaryKey && table.primaryKey.includes(col.name));
                 if (isPk) {
                     ctx.font = 'bold 8px Inter, sans-serif';
                     ctx.fillStyle = c.pk;
@@ -585,7 +619,6 @@
                 }
 
                 // FK indicator
-                const isFk = table.foreignKeys.some(fk => fk.columns.includes(col.name));
                 if (isFk) {
                     ctx.font = 'bold 8px Inter, sans-serif';
                     ctx.fillStyle = c.fk;
@@ -597,7 +630,7 @@
                 ctx.font = '11px "JetBrains Mono", monospace';
                 ctx.fillStyle = c.type;
                 ctx.textAlign = 'right';
-                ctx.fillText(col.type, x + w - 10, cy);
+                ctx.fillText(typeText, x + w - 10, cy);
 
                 ctx.textAlign = 'left';
             }

@@ -21,6 +21,12 @@
         return risk && risk.headline ? label + ': ' + risk.headline : label;
     }
 
+    // A composite key lives only in table.primaryKey; its columns don't carry isPrimaryKey.
+    function isPrimaryKeyColumn(table, col) {
+        if (col.isPrimaryKey) return true;
+        return !!(table && table.primaryKey && table.primaryKey.indexOf(col.name) !== -1);
+    }
+
     function getDisplayVersions(state) {
         const versions = state.schemaVersions || [];
         const showBaseline = !state.settings || state.settings.showBaselineInTimeline !== false;
@@ -358,6 +364,8 @@
             }
 
             const tables = version.tables;
+            const versionIndex = (state.schemaVersions || []).indexOf(version);
+            const previousVersion = versionIndex > 0 ? state.schemaVersions[versionIndex - 1] : null;
             const allTableNames = Object.keys(tables).sort();
             const changes = version.changesSummary;
             const changedTableNames = new Set([
@@ -483,7 +491,7 @@
                             colClass += ' focused';
                         }
 
-                        const pkBadge = col.isPrimaryKey ? '<span class="col-pk">PK</span>' : '';
+                        const pkBadge = isPrimaryKeyColumn(table, col) ? '<span class="col-pk">PK</span>' : '';
                         const nullBadge = !col.nullable ? '<span class="col-nullable" title="NOT NULL">not null</span>' : '';
 
                         let fkBadge = '';
@@ -507,8 +515,9 @@
                     const removedColumns = changes && changes.removedColumnDefs && changes.removedColumnDefs[name]
                         ? changes.removedColumnDefs[name]
                         : [];
+                    const previousTable = previousVersion && previousVersion.tables ? previousVersion.tables[name] : null;
                     const removedColumnsHtml = removedColumns.map(col => {
-                        const pkBadge = col.isPrimaryKey ? '<span class="col-pk">PK</span>' : '';
+                        const pkBadge = isPrimaryKeyColumn(previousTable, col) ? '<span class="col-pk">PK</span>' : '';
                         const nullBadge = !col.nullable ? '<span class="col-nullable" title="NOT NULL">not null</span>' : '';
                         return `
                             <div class="column-row removed-col" data-column-name="${escapeHtml(col.name)}">

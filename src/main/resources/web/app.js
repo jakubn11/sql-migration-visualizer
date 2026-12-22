@@ -161,11 +161,12 @@
             console.log('[App] Received settings');
             updatePendingMigrationUi();
             updateAll();
-            const initialTab = state.activeTab || state.settings.defaultTab || 'timeline';
-            if ((!state.ui.initialSettingsApplied || previousDefaultTab !== initialTab) &&
-                document.querySelector(`.tab[data-tab="${initialTab}"]`)) {
+            // The panel opens on the Default tab setting, and moves there when that setting changes.
+            const defaultTab = state.settings.defaultTab || 'timeline';
+            if ((!state.ui.initialSettingsApplied || previousDefaultTab !== defaultTab) &&
+                document.querySelector(`.tab[data-tab="${defaultTab}"]`)) {
                 state.ui.initialSettingsApplied = true;
-                switchTab(initialTab);
+                switchTab(defaultTab);
             }
         } catch (e) {
             console.error('[App] Failed to parse settings:', e);
@@ -383,9 +384,6 @@
             if (!raw) return;
             const parsed = JSON.parse(raw);
             if (parsed && typeof parsed === 'object') {
-                if (typeof parsed.activeTab === 'string') {
-                    state.activeTab = parsed.activeTab;
-                }
                 if (typeof parsed.historyFilter === 'string') {
                     state.ui.historyFilter = parsed.historyFilter;
                 }
@@ -407,7 +405,6 @@
             if (!window.localStorage) return;
             forceExpandedSections();
             window.localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
-                activeTab: state.activeTab,
                 historyFilter: state.ui.historyFilter,
                 historyCollapsed: !!state.ui.historyCollapsed,
                 collapsedSections: state.ui.collapsedSections
